@@ -168,15 +168,17 @@ final class NativeHUDTests: XCTestCase {
                 shelf.isTargeted = true
                 try await capture(host, output, "skin-matrix-drop")
                 shelf.isTargeted = false
-                try press("3", 20, in: panel)
-                XCTAssertEqual(state.selectedTab, .screenshots)
-                try await capture(host, output, "skin-matrix-shots")
+            }
+            try press("3", 20, in: panel)
+            XCTAssertEqual(state.selectedTab, .screenshots)
+            try await capture(host, output, "skin-\(skin.rawValue)-shots")
+            if skin == .matrix {
                 try press("7", 26, in: panel)
                 XCTAssertEqual(state.selectedTab, .aiQuota)
                 try await capture(host, output, "skin-matrix-quota")
-                try press("1", 18, in: panel)
-                XCTAssertEqual(state.selectedTab, .shelf)
             }
+            try press("1", 18, in: panel)
+            XCTAssertEqual(state.selectedTab, .shelf)
             try press("k", 40, in: panel)
             XCTAssertTrue(state.isPalettePresented)
             try press("k", 40, in: panel)

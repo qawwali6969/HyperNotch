@@ -131,7 +131,13 @@ struct V2GlassButton: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 if let icon, !icon.isEmpty {
-                    Image(systemName: icon).font(.system(size: 11, weight: .semibold))
+                    // Some SF Symbols (e.g. text.viewfinder) otherwise keep a
+                    // white layer on light primary buttons in Dark Mode.
+                    Image(systemName: icon)
+                        .renderingMode(isKey ? .template : nil)
+                        .symbolRenderingMode(isKey ? .monochrome : nil)
+                        .foregroundStyle(isKey ? V2Colors.void : (hovered ? .white : V2Colors.milk))
+                        .font(.system(size: 11, weight: .semibold))
                 }
                 Text(title)
                     .font(.system(size: 11.5, weight: .semibold))
