@@ -7,7 +7,6 @@ class ScreenOCRManager: ObservableObject {
     static let shared = ScreenOCRManager()
     
     @Published var isRecognizing: Bool = false
-    @Published var lastRecognizedText: String? = nil
     @Published var statusMessage: String? = nil
     
     func captureScreenAreaAndRecognize() {
@@ -104,7 +103,6 @@ class ScreenOCRManager: ObservableObject {
                 self.statusMessage = nil
             }
         } else {
-            self.lastRecognizedText = recognizedText
             self.statusMessage = "Текст скопирован (\(lines.count) стр.)"
             
             // Copy to macOS clipboard

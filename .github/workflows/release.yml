@@ -2,43 +2,50 @@ name: Build & Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   release:
-    name: Build macOS DMG & Release
-    runs-on: macos-14
+    name: Build universal macOS DMG & Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-15
+    timeout-minutes: 25
     permissions:
       contents: write
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
-      - name: Build Release Binary
+      - name: Require the exact app version tag
         run: |
-          swift build -c release
-          mkdir -p build/HyperNotch.app/Contents/MacOS
-          mkdir -p build/HyperNotch.app/Contents/Resources
-          cp .build/release/HyperNotch build/HyperNotch.app/Contents/MacOS/HyperNotch
-          if [ -f "Resources/Info.plist" ]; then cp Resources/Info.plist build/HyperNotch.app/Contents/Info.plist; fi
-          if [ -f "Resources/AppIcon.icns" ]; then cp Resources/AppIcon.icns build/HyperNotch.app/Contents/Resources/AppIcon.icns; fi
-          codesign --force --deep -s - build/HyperNotch.app
+          version=$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)
+          test "$GITHUB_REF_NAME" = "v$version"
 
-      - name: Create DMG & ZIP
+      - name: Build and verify both architectures and the updater ZIP
+        run: bash package.sh --universal
+
+      - name: Verify update fixtures
+        env:
+          HYPERNOTCH_TEST_ARCHIVE: ${{ github.workspace }}/build/HyperNotch-macOS.zip
+        run: swift test
+
+      - name: Create and verify DMG
         run: |
-          DMG_STAGING=$(mktemp -d)
-          cp -R build/HyperNotch.app "$DMG_STAGING/"
-          ln -s /Applications "$DMG_STAGING/Applications"
-          hdiutil create -volname "HyperNotch" -srcfolder "$DMG_STAGING" -ov -format UDZO build/HyperNotch.dmg
-          rm -rf "$DMG_STAGING"
-          cd build && zip -r -y -q HyperNotch-macOS.zip HyperNotch.app
+          stage=$(mktemp -d)
+          cp -R build/HyperNotch.app "$stage/"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname HyperNotch -srcfolder "$stage" -format UDZO build/HyperNotch.dmg
+          hdiutil verify build/HyperNotch.dmg
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          fail_on_unmatched_files: true
           files: |
             build/HyperNotch.dmg
             build/HyperNotch-macOS.zip

@@ -96,7 +96,7 @@ class DragDetector {
             }
         } else {
             // Open: check if mouse left the open notch bounds
-            guard !coordinator.isPinned else { return }
+            guard !coordinator.isInteracting else { return }
             
             let activeWidth = coordinator.openSize.width
             let activeHeight = coordinator.openSize.height
@@ -121,7 +121,7 @@ class DragDetector {
                                     width: coordinator.openSize.width + 50,
                                     height: coordinator.openSize.height + 30
                                 )
-                                if !checkRect.contains(currentLoc) && !coordinator.isPinned {
+                                if !checkRect.contains(currentLoc) && !coordinator.isInteracting {
                                     coordinator.close()
                                 }
                             }

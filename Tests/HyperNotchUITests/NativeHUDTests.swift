@@ -19,6 +19,8 @@ final class NativeHUDTests: XCTestCase {
         try files.createDirectory(at: fixtures, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: fixtures) }
 
+        // These switches are persisted in the disposable CI account only.
+        for key in ["EnableZai", "EnableGemini"] { UserDefaults.standard.set(false, forKey: key) }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification, object: app))
@@ -58,25 +60,56 @@ final class NativeHUDTests: XCTestCase {
 
         state.open(tab: .shelf)
         XCTAssertTrue(state.isExpanded)
-        state.isPinned = true
+        try press("p", 35, in: panel)
+        XCTAssertTrue(state.isPinned)
         state.close()
         XCTAssertTrue(state.isExpanded, "Pinned HUD should stay open")
-        state.isPinned = false
+        try press("p", 35, in: panel)
+        XCTAssertFalse(state.isPinned)
 
-        for tab in NotchTab.allCases {
-            state.open(tab: tab)
+        let keyCodes: [UInt16] = [18, 19, 20, 21, 23, 22, 26, 28]
+        XCTAssertEqual(NotchTab.allCases.count, keyCodes.count)
+        for (index, tab) in NotchTab.allCases.enumerated() {
+            try press(String(index + 1), keyCodes[index], in: panel)
             XCTAssertEqual(state.selectedTab, tab)
             let name = tab.indexString + "-" + tab.rawValue.replacingOccurrences(of: " ", with: "-")
             try await capture(host, output, name)
         }
 
+        try press("1", 18, in: panel)
+        try press("k", 40, in: panel)
+        XCTAssertTrue(state.isPalettePresented)
+        try await capture(host, output, "11-command-palette")
+        state.commandQuery = "dev"
+        try press("\u{1B}", 53, in: panel, modifiers: [])
+        XCTAssertEqual(state.commandQuery, "")
+        XCTAssertTrue(state.isPalettePresented)
+        try press("\u{1B}", 53, in: panel, modifiers: [])
+        XCTAssertFalse(state.isPalettePresented)
+        XCTAssertTrue(state.isExpanded)
+        try press(",", 43, in: panel)
+        XCTAssertEqual(state.selectedTab, .settings)
         LocalizationManager.shared.currentLanguage = .english
-        state.open(tab: .shelf)
+        try press("1", 18, in: panel)
         try await capture(host, output, "09-shelf-en")
         ThemeManager.shared.currentTheme = .classicV1
         try await capture(host, output, "10-classic")
-        state.close(force: true)
+        panel.makeFirstResponder(nil)
+        try press("\u{1B}", 53, in: panel, modifiers: [])
         XCTAssertFalse(state.isExpanded)
+        try await capture(host, output, "12-closed-with-files")
+    }
+
+    @MainActor
+    private func press(_ key: String, _ code: UInt16, in panel: NotchWindow,
+                       modifiers: NSEvent.ModifierFlags = .command) throws {
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: modifiers,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+            context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
+            keyCode: code
+        ))
+        panel.sendEvent(event)
     }
 
     @MainActor
@@ -103,7 +136,7 @@ final class NativeHUDTests: XCTestCase {
         }
         print("HUD \(name) \(bitmap.pixelsWide)×\(bitmap.pixelsHigh), opaque: \(opaque), bright: \(bright)")
         XCTAssertGreaterThan(opaque, 50, "\(name) rendered as a transparent panel")
-        if name != "00-closed" {
+        if !name.contains("-closed") {
             XCTAssertGreaterThan(bright, 20, "\(name) rendered without visible controls")
         }
     }

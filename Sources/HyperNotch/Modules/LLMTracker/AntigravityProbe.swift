@@ -1,3 +1,4 @@
+import HyperNotchCore
 import Foundation
 import Darwin
 
@@ -171,18 +172,8 @@ enum AntigravityProbe {
                     for b in bucketsArr {
                         let bId = b["bucketId"] as? String ?? ""
                         let bName = b["displayName"] as? String ?? "Limit Remaining"
-                        var fraction = 1.0
-                        if let fStr = b["remainingFraction"] as? String, let d = Double(fStr) {
-                            fraction = d
-                        } else if let fNum = b["remainingFraction"] as? Double {
-                            fraction = fNum
-                        }
-                        
-                        var rDate: Date? = nil
-                        if let rStr = b["resetTime"] as? String {
-                            let iso = ISO8601DateFormatter()
-                            rDate = iso.date(from: rStr)
-                        }
+                        guard let fraction = QuotaEvidence.fraction(b["remainingFraction"]) else { continue }
+                        let rDate = QuotaEvidence.resetDate(b["resetTime"])
                         let wStr = b["window"] as? String ?? ""
                         
                         parsedBuckets.append(Bucket(
@@ -194,7 +185,7 @@ enum AntigravityProbe {
                         ))
                     }
                 }
-                parsedGroups.append(Group(displayName: groupTitle, buckets: parsedBuckets))
+                if !parsedBuckets.isEmpty { parsedGroups.append(Group(displayName: groupTitle, buckets: parsedBuckets)) }
             }
             
             return parsedGroups

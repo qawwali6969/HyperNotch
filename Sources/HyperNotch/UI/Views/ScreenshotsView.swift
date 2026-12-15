@@ -1,7 +1,9 @@
 import SwiftUI
 import AppKit
 
+@MainActor
 struct ScreenshotsView: View {
+    @ObservedObject private var ocr = ScreenOCRManager.shared
     @ObservedObject var manager = ScreenshotManager.shared
     @ObservedObject var localization = LocalizationManager.shared
     
@@ -10,20 +12,12 @@ struct ScreenshotsView: View {
             // V2 Module Header
             V2ModuleHeader(
                 tab: .screenshots,
-                statusText: ScreenOCRManager.shared.statusMessage ?? loc("3-DAY FEED · LOCAL OCR", "ЛЕНТА 3 ДНЯ · OCR ЛОКАЛЬНО")
+                statusText: manager.errorMessage ?? ocr.statusMessage ?? loc("Recent images · On-device OCR", "Недавние изображения · OCR на устройстве")
             ) {
-                Button(action: {
+                OrbitalIconButton(symbol: "arrow.clockwise", title: loc("Refresh screenshots", "Обновить снимки")) {
                     manager.refresh()
-                }) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(V2Colors.dim)
-                        .frame(width: 20, height: 20)
-                        .background(Color.white.opacity(0.04))
-                        .clipShape(Circle())
                 }
-                .buttonStyle(.plain)
-                
+
                 V2GlassButton(
                     title: loc("Capture", "Снимок"),
                     icon: "camera.viewfinder"
@@ -36,15 +30,16 @@ struct ScreenshotsView: View {
                     icon: "text.viewfinder",
                     isKey: true
                 ) {
-                    ScreenOCRManager.shared.captureScreenAreaAndRecognize()
+                    ocr.captureScreenAreaAndRecognize()
                 }
+                .disabled(ocr.isRecognizing)
             }
             
             // Content
             if manager.items.isEmpty {
                 emptyStateView
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
+                ScrollView(.horizontal) {
                     HStack(spacing: 12) {
                         ForEach(manager.items) { item in
                             ScreenshotCardView(item: item)
@@ -65,11 +60,11 @@ struct ScreenshotsView: View {
                 .shadow(color: V2Colors.ice.opacity(0.2), radius: 6)
             
             Text(loc("Screenshots will appear here automatically", "Снимки экрана появятся здесь автоматически"))
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(V2Colors.milk)
             
             Text(loc("Take screenshots via ⌘⇧4 or the button above • Drag directly into chats", "Делайте скриншоты через ⌘⇧4 или кнопку выше • Перетаскивайте прямо в чаты"))
-                .font(.system(size: 9, design: .monospaced))
+                .font(.system(size: 12))
                 .foregroundStyle(V2Colors.faint)
             
             V2GlassButton(
@@ -95,7 +90,9 @@ struct ScreenshotsView: View {
     }
 }
 
+@MainActor
 struct ScreenshotCardView: View {
+    @State private var confirmingTrash = false
     let item: ScreenshotItem
     @ObservedObject var manager = ScreenshotManager.shared
     @State private var isHovering = false
@@ -132,13 +129,14 @@ struct ScreenshotCardView: View {
                         .foregroundStyle(.white.opacity(0.3))
                 }
             }
-            .frame(height: 86)
+            .frame(height: 98)
             .frame(maxWidth: .infinity)
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(Color.white.opacity(isHovering ? 0.25 : 0.08), lineWidth: 1)
             )
             .contentShape(Rectangle())
+            .help(loc("Double-click to open, or drag into another app", "Откройте двойным кликом или перетащите в другое приложение"))
             .onTapGesture(count: 2) {
                 manager.open(item: item)
             }
@@ -146,14 +144,15 @@ struct ScreenshotCardView: View {
             // Metadata
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.filename)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
+                    .help(item.filename)
                     .foregroundStyle(V2Colors.milk)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 
                 HStack(spacing: 4) {
                     Text(formattedDate)
-                        .font(.system(size: 8.5, design: .monospaced))
+                        .font(.system(size: 10.5)).monospacedDigit().lineLimit(1)
                         .foregroundStyle(V2Colors.faint)
                     
                     Text("•")
@@ -162,7 +161,7 @@ struct ScreenshotCardView: View {
                     
                     if let dims = item.dimensions {
                         Text("\(Int(dims.width))×\(Int(dims.height))")
-                            .font(.system(size: 8.5, design: .monospaced))
+                            .font(.system(size: 10.5)).monospacedDigit().lineLimit(1)
                             .foregroundStyle(V2Colors.faint)
                         
                         Text("•")
@@ -171,97 +170,35 @@ struct ScreenshotCardView: View {
                     }
                     
                     Text(item.fileSizeString)
-                        .font(.system(size: 8.5, design: .monospaced))
+                        .font(.system(size: 10.5)).monospacedDigit().lineLimit(1)
                         .foregroundStyle(V2Colors.faint)
                 }
             }
             
-            // Action Buttons Bar
-            HStack(spacing: 4) {
-                Button(action: {
-                    manager.open(item: item)
-                }) {
-                    HStack(spacing: 3) {
-                        Image(systemName: "eye.fill")
-                            .font(.system(size: 8.5))
-                        Text(loc("Open", "Открыть"))
-                            .font(.system(size: 9, weight: .medium, design: .monospaced))
-                    }
-                    .padding(.vertical, 3)
-                    .padding(.horizontal, 5)
-                    .background(Color.white.opacity(0.06))
-                    .foregroundStyle(V2Colors.milk)
-                    .clipShape(RoundedRectangle(cornerRadius: 5))
-                }
-                .buttonStyle(.plain)
-                
-                Button(action: {
-                    manager.edit(item: item)
-                }) {
-                    HStack(spacing: 3) {
-                        Image(systemName: "pencil.tip.crop.circle")
-                            .font(.system(size: 8.5))
-                        Text(loc("Edit", "Править"))
-                            .font(.system(size: 9, weight: .medium, design: .monospaced))
-                    }
-                    .padding(.vertical, 3)
-                    .padding(.horizontal, 5)
-                    .background(Color.white.opacity(0.06))
-                    .foregroundStyle(V2Colors.dim)
-                    .clipShape(RoundedRectangle(cornerRadius: 5))
-                }
-                .buttonStyle(.plain)
-                
-                Button(action: {
-                    manager.copyImage(item: item)
-                }) {
-                    HStack(spacing: 3) {
-                        Image(systemName: isCopied ? "checkmark" : "doc.on.clipboard")
-                            .font(.system(size: 8.5))
-                        Text(isCopied ? loc("Copied", "Скопировано") : loc("Copy", "Копия"))
-                            .font(.system(size: 9, weight: .medium, design: .monospaced))
-                    }
-                    .padding(.vertical, 3)
-                    .padding(.horizontal, 5)
-                    .background(isCopied ? Color.green.opacity(0.2) : Color.white.opacity(0.06))
-                    .foregroundStyle(isCopied ? Color.green : V2Colors.dim)
-                    .clipShape(RoundedRectangle(cornerRadius: 5))
-                }
-                .buttonStyle(.plain)
-                
-                Button(action: {
+            HStack(spacing: 6) {
+                OrbitalIconButton(symbol: "eye", title: loc("Open", "Открыть"), size: 26) { manager.open(item: item) }
+                OrbitalIconButton(symbol: "pencil", title: loc("Edit", "Править"), size: 26) { manager.edit(item: item) }
+                OrbitalIconButton(symbol: isCopied ? "checkmark" : "doc.on.clipboard",
+                                  title: isCopied ? loc("Copied", "Скопировано") : loc("Copy image", "Копировать изображение"),
+                                  selected: isCopied, size: 26) { manager.copyImage(item: item) }
+                V2GlassButton(title: "OCR", icon: "text.viewfinder") {
                     ScreenOCRManager.shared.recognizeFromScreenshot(url: item.url)
-                }) {
-                    HStack(spacing: 2) {
-                        Image(systemName: "text.viewfinder")
-                            .font(.system(size: 8.5))
-                        Text("OCR")
-                            .font(.system(size: 9, weight: .medium, design: .monospaced))
-                    }
-                    .padding(.vertical, 3)
-                    .padding(.horizontal, 5)
-                    .background(V2Colors.ice.opacity(0.14))
-                    .foregroundStyle(V2Colors.ice1)
-                    .clipShape(RoundedRectangle(cornerRadius: 5))
                 }
-                .buttonStyle(.plain)
                 .help(loc("Recognize text to clipboard", "Распознать текст в буфер обмена"))
-                
-                Spacer(minLength: 0)
-                
-                Button(action: {
-                    manager.delete(item: item)
-                }) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 9))
-                        .foregroundStyle(V2Colors.faint)
-                        .padding(4)
+                Spacer()
+                OrbitalIconButton(symbol: "trash", title: loc("Move to Trash…", "В Корзину…"), size: 26) {
+                    confirmingTrash = true
                 }
-                .buttonStyle(.plain)
+                .alert(loc("Move this file to Trash?", "Переместить файл в Корзину?"), isPresented: $confirmingTrash) {
+                    Button(loc("Cancel", "Отмена"), role: .cancel) {}
+                    Button(loc("Move to Trash", "В Корзину"), role: .destructive) { manager.delete(item: item) }
+                } message: {
+                    Text(verbatim: item.filename)
+                }
             }
         }
         .padding(9)
-        .frame(width: 215, height: 168)
+        .frame(width: 245, height: 189)
         .heroGlassCard(cornerRadius: 12, isHovered: isHovering)
         // Native macOS Drag-out to Telegram, Figma, Claude, etc.
         .onDrag {

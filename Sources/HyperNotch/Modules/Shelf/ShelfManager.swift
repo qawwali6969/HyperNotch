@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+import HyperNotchCore
 
 struct ShelfItem: Identifiable, Equatable {
     let id: UUID
@@ -29,15 +30,12 @@ struct ShelfItem: Identifiable, Equatable {
         formatter.countStyle = .file
         self.sizeString = formatter.string(fromByteCount: fileSize)
         
-        // Fast token estimation (~4 chars per token for text, or rough heuristic)
-        if let data = try? Data(contentsOf: url, options: .mappedIfSafe),
-           let str = String(data: data, encoding: .utf8) {
-            self.tokenEstimate = max(1, str.count / 4)
-        } else {
-            // Binary or image file: approximate based on bytes
-            self.tokenEstimate = Int(fileSize / 16)
-        }
-        
+        // Never materialize file contents on the main thread during drag and drop.
+        let textTypes = ["txt", "md", "swift", "js", "ts", "tsx", "jsx", "css", "html", "py",
+                         "go", "rs", "sh", "json", "yaml", "yml", "toml", "csv", "sql", "xml"]
+        self.tokenEstimate = textTypes.contains(url.pathExtension.lowercased())
+            ? ShelfContext.estimate(bytes: max(0, Int(clamping: fileSize))) : 0
+
         self.icon = NSWorkspace.shared.icon(forFile: url.path)
     }
     
@@ -54,62 +52,126 @@ class ShelfManager: ObservableObject {
     @Published var isTargeted: Bool = false
     @Published var statusMessage: String? = nil
     
-    init() {}
+    @Published private(set) var isCopying = false
+    @Published private(set) var lastContextSummary: String?
+    private let pasteboard: NSPasteboard
+    private var messageTask: Task<Void, Never>?
+
+    init(pasteboard: NSPasteboard = .general) { self.pasteboard = pasteboard }
     
     func addFile(url: URL) {
-        // Prevent immediate duplicates
+        guard url.isFileURL, (url.host ?? "").isEmpty || url.host == "localhost" else { return }
+        let url = url.standardizedFileURL
         if !items.contains(where: { $0.url.path == url.path }) {
             let item = ShelfItem(url: url)
+            lastContextSummary = nil
             items.insert(item, at: 0)
         }
     }
     
     func remove(id: UUID) {
+        lastContextSummary = nil
         items.removeAll { $0.id == id }
     }
     
     func clearAll() {
+        lastContextSummary = nil
         items.removeAll()
     }
     
-    func copyPath(for item: ShelfItem) {
-        let pasteboard = NSPasteboard.general
+    private func write(_ text: String, transient: Bool = false) -> Bool {
+        let item = NSPasteboardItem()
+        guard item.setString(text, forType: .string) else { return false }
+        if transient && !item.setData(Data(), forType: .init("org.nspasteboard.TransientType")) {
+            return false
+        }
         pasteboard.clearContents()
-        pasteboard.setString(item.url.path, forType: .string)
-        showNotification("Путь скопирован")
+        return pasteboard.writeObjects([item])
     }
-    
-    func copyContent(for item: ShelfItem) {
-        if let data = try? Data(contentsOf: item.url),
-           let text = String(data: data, encoding: .utf8) {
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(text, forType: .string)
-            showNotification("Код скопирован в буфер")
-        } else {
-            copyPath(for: item)
+
+    private var copyError: String { loc("Copy failed", "Не удалось скопировать") }
+
+    func copyPath(for item: ShelfItem) {
+        guard !isCopying else { return }
+        showNotification(write(item.url.path) ? loc("Path copied", "Путь скопирован") : copyError)
+    }
+
+    func copyContent(for item: ShelfItem) async {
+        guard !isCopying else { return }
+        isCopying = true
+        defer { isCopying = false }
+        let change = pasteboard.changeCount
+        let url = item.url
+        let data = await Task.detached(priority: .userInitiated) {
+            ShelfContext.read(url, maximum: 2 * 1024 * 1024)
+        }.value
+        guard change == pasteboard.changeCount, items.contains(item) else {
+            showNotification(loc("Copy cancelled", "Копирование отменено")); return
         }
-    }
-    
-    func copyBase64(for item: ShelfItem) {
-        if let dataURI = ShelfConverter.generateDataURI(for: item.url) {
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(dataURI, forType: .string)
-            showNotification("Data URI (Base64) скопирован")
-        } else {
-            showNotification("Ошибка чтения файла")
+        guard case .success(let bytes) = data, !bytes.contains(0),
+              let text = String(data: bytes, encoding: .utf8) else {
+            showNotification(loc("Need UTF-8 text ≤ 2 MiB", "Нужен текст UTF-8 до 2 МиБ")); return
         }
+        showNotification(write(text, transient: true) ? loc("Text copied", "Текст скопирован") : copyError)
     }
-    
+
+    func copyBase64(for item: ShelfItem) async {
+        guard !isCopying else { return }
+        isCopying = true
+        defer { isCopying = false }
+        let change = pasteboard.changeCount
+        let url = item.url
+        let uri = await Task.detached(priority: .userInitiated) {
+            ShelfConverter.generateDataURI(for: url)
+        }.value
+        guard change == pasteboard.changeCount, items.contains(item) else {
+            showNotification(loc("Copy cancelled", "Копирование отменено")); return
+        }
+        guard let uri else {
+            showNotification(loc("Cannot read image (max 12 MiB)", "Ошибка чтения (до 12 МиБ)")); return
+        }
+        showNotification(write(uri, transient: true) ? loc("Data URI copied", "Data URI скопирован") : copyError)
+    }
+
+    func copyContext() async {
+        guard !isCopying, !items.isEmpty else { return }
+        isCopying = true
+        defer { isCopying = false }
+        let ids = items.map(\.id)
+        let urls = items.map(\.url)
+        let change = pasteboard.changeCount
+        let context = await Task.detached(priority: .userInitiated) {
+            ShelfContext(urls: urls)
+        }.value
+        // Never overwrite a newer copy or include an item removed while reading.
+        guard !Task.isCancelled, ids == items.map(\.id), change == pasteboard.changeCount else {
+            showNotification(loc("Copy cancelled", "Копирование отменено")); return
+        }
+        let blocked = context.skipped.filter { $0 == .privateData }.count
+        let skipped = context.skipped.count
+        let limits = context.skipped.filter { $0 == .limit || $0 == .tooLarge }.count
+        guard context.included == 0 || write(context.markdown, transient: true) else {
+            showNotification(copyError); return
+        }
+        let result = context.included == 0
+            ? loc("Nothing copied", "Ничего не скопировано")
+            : loc("Copied \(context.included) · ~\(context.tokenEstimate) tok",
+                  "Скопировано: \(context.included) · ~\(context.tokenEstimate) ток.")
+        let detail = skipped == 0 ? "" :
+            loc("  /  \(skipped) skipped: \(blocked) private · \(limits) limit · \(skipped - blocked - limits) not readable text",
+                "  /  Пропущено: \(skipped). Защита: \(blocked) · Лимит: \(limits) · Нет текста: \(skipped - blocked - limits)")
+        lastContextSummary = result + detail
+        showNotification(result)
+    }
+
     func convertImage(item: ShelfItem, to format: ImageTargetFormat) {
         Task {
-            showNotification("Конвертация в \(format.rawValue)...")
+            showNotification(loc("Converting to \(format.rawValue)…", "Конвертация в \(format.rawValue)…"))
             if let convertedURL = await ShelfConverter.convertImage(at: item.url, to: format) {
                 self.addFile(url: convertedURL)
-                self.showNotification("Готово: \(convertedURL.lastPathComponent)")
+                self.showNotification(loc("Ready: \(convertedURL.lastPathComponent)", "Готово: \(convertedURL.lastPathComponent)"))
             } else {
-                self.showNotification("Ошибка конвертации")
+                self.showNotification(loc("Conversion failed", "Ошибка конвертации"))
             }
         }
     }
@@ -130,14 +192,14 @@ class ShelfManager: ObservableObject {
     }
     
     func showNotification(_ message: String) {
+        messageTask?.cancel()
         statusMessage = message
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-            if self?.statusMessage == message {
-                self?.statusMessage = nil
-            }
+        messageTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { self?.statusMessage = nil }
         }
     }
-    
+
     func handleDrop(providers: [NSItemProvider]) -> Bool {
         var didLoadAny = false
         for provider in providers {

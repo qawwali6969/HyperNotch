@@ -1,317 +1,98 @@
 import SwiftUI
 
-// MARK: - Single Unified Tab Container for ALL tabs (Pure deep black, identical typography & spacing)
-struct VibeTabContainer<HeaderTrailing: View, Content: View>: View {
-    let title: String
-    let icon: String
-    let headerTrailing: HeaderTrailing
-    let content: Content
-    @ObservedObject var themeManager = ThemeManager.shared
-    
-    init(
-        title: String,
-        icon: String,
-        @ViewBuilder headerTrailing: () -> HeaderTrailing,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.title = title
-        self.icon = icon
-        self.headerTrailing = headerTrailing()
-        self.content = content()
-    }
-    
-    var body: some View {
-        VStack(spacing: 8) {
-            // Standard Global Header
-            HStack(spacing: 8) {
-                HStack(spacing: 5) {
-                    Image(systemName: icon)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.ice1 : Color.white)
-                    
-                    Text(title.uppercased())
-                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                        .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
-                }
-                
-                Spacer()
-                
-                headerTrailing
+// Retain the public call sites while rendering every module from one vocabulary.
+@MainActor
+private struct OrbitalSurfaceModifier: ViewModifier {
+    var radius: CGFloat
+    var highlighted = false
+    var isField = false
+
+    @ObservedObject private var theme = ThemeManager.shared
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let orbital = theme.currentTheme == .engineeringV2
+        let top = orbital ? V2Colors.ink2 : Color(white: 0.14)
+        let bottom = orbital ? V2Colors.ink : Color(white: 0.09)
+        let accent = orbital ? V2Colors.ice : Color.white
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let border = contrast == .increased ? Color.white.opacity(0.6) : Color.white.opacity(isField ? 0.20 : 0.11)
+        return content
+            .background {
+                shape.fill(LinearGradient(
+                    colors: isField ? [.black.opacity(0.21), .black.opacity(0.36)] : [top, bottom],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                ))
+                if highlighted { shape.fill(accent.opacity(0.06)) }
             }
-            .padding(.horizontal, 16)
-            
-            // Tab Body Content
-            content
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color.black)
-    }
-}
-
-extension VibeTabContainer where HeaderTrailing == EmptyView {
-    init(
-        title: String,
-        icon: String,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.init(title: title, icon: icon, headerTrailing: { EmptyView() }, content: content)
-    }
-}
-
-// MARK: - VibeTheme Design System (V2 Engineering HUD + V1 Classic)
-struct HeroGlassCardModifier: ViewModifier {
-    var cornerRadius: CGFloat = 13
-    var isHovered: Bool = false
-    @ObservedObject var themeManager = ThemeManager.shared
-    
-    func body(content: Content) -> some View {
-        if themeManager.currentTheme == .engineeringV2 {
-            content
-                .background(
-                    RoundedRectangle(cornerRadius: cornerRadius)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(hex: "0D1217").opacity(isHovered ? 0.95 : 0.85),
-                                    Color(hex: "090D10").opacity(isHovered ? 0.98 : 0.92)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: cornerRadius)
-                                .stroke(
-                                    LinearGradient(
-                                        colors: [
-                                            Color.white.opacity(isHovered ? 0.24 : 0.08),
-                                            V2Colors.ice.opacity(isHovered ? 0.36 : 0.12)
-                                        ],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    ),
-                                    lineWidth: 1
-                                )
-                        )
-                        .shadow(color: Color(hex: "050608").opacity(isHovered ? 0.55 : 0.38), radius: isHovered ? 12 : 7, y: isHovered ? 4 : 2)
-                )
-        } else {
-            content
-                .background(
-                    RoundedRectangle(cornerRadius: cornerRadius)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(white: 0.16).opacity(isHovered ? 0.92 : 0.75),
-                                    Color(white: 0.08).opacity(isHovered ? 0.95 : 0.85)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: cornerRadius)
-                                .stroke(
-                                    LinearGradient(
-                                        colors: [
-                                            Color.white.opacity(isHovered ? 0.35 : 0.16),
-                                            Color.white.opacity(isHovered ? 0.15 : 0.05)
-                                        ],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    ),
-                                    lineWidth: 1
-                                )
-                        )
-                        .shadow(color: .black.opacity(isHovered ? 0.5 : 0.35), radius: isHovered ? 12 : 7, y: isHovered ? 4 : 2)
-                )
-        }
-    }
-}
-
-struct HeroCapsuleBarModifier: ViewModifier {
-    @ObservedObject var themeManager = ThemeManager.shared
-    
-    func body(content: Content) -> some View {
-        if themeManager.currentTheme == .engineeringV2 {
-            content
-                .background(
-                    Capsule()
-                        .fill(V2Colors.ink.opacity(0.92))
-                        .overlay(
-                            Capsule().stroke(V2Colors.ice.opacity(0.18), lineWidth: 1)
-                        )
-                        .shadow(color: Color(hex: "050608").opacity(0.55), radius: 14, y: 5)
-                )
-        } else {
-            content
-                .background(
-                    Capsule()
-                        .fill(Color.black.opacity(0.85))
-                        .overlay(
-                            Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1)
-                        )
-                        .shadow(color: .black.opacity(0.45), radius: 14, y: 5)
-                )
-        }
-    }
-}
-
-struct HeroInputBoxModifier: ViewModifier {
-    var cornerRadius: CGFloat = 8
-    @ObservedObject var themeManager = ThemeManager.shared
-    
-    func body(content: Content) -> some View {
-        if themeManager.currentTheme == .engineeringV2 {
-            content
-                .background(
-                    RoundedRectangle(cornerRadius: cornerRadius)
-                        .fill(V2Colors.ink2.opacity(0.6))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: cornerRadius)
-                                .stroke(V2Colors.ice.opacity(0.16), lineWidth: 1)
-                        )
-                )
-        } else {
-            content
-                .background(
-                    RoundedRectangle(cornerRadius: cornerRadius)
-                        .fill(Color.black.opacity(0.35))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: cornerRadius)
-                                .stroke(Color.white.opacity(0.12), lineWidth: 1)
-                        )
-                )
-        }
+            .overlay {
+                shape.strokeBorder(highlighted ? accent.opacity(0.62) : border)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
 extension View {
-    func heroGlassCard(cornerRadius: CGFloat = 13, isHovered: Bool = false) -> some View {
-        self.modifier(HeroGlassCardModifier(cornerRadius: cornerRadius, isHovered: isHovered))
+    @MainActor func heroGlassCard(cornerRadius: CGFloat = 13, isHovered: Bool = false) -> some View {
+        modifier(OrbitalSurfaceModifier(radius: cornerRadius, highlighted: isHovered))
     }
-    
-    func heroCapsuleBar() -> some View {
-        self.modifier(HeroCapsuleBarModifier())
+
+    @MainActor func heroCapsuleBar() -> some View {
+        modifier(OrbitalSurfaceModifier(radius: 40))
     }
-    
-    func heroInputBox(cornerRadius: CGFloat = 8) -> some View {
-        self.modifier(HeroInputBoxModifier(cornerRadius: cornerRadius))
+
+    @MainActor func heroInputBox(cornerRadius: CGFloat = 8) -> some View {
+        modifier(OrbitalSurfaceModifier(radius: cornerRadius, isField: true))
     }
 }
 
+@MainActor
 struct VibeInteractiveHoverButton: View {
     let text: String
-    var leadingIcon: String? = nil
-    var icon: String = "arrow.right"
+    var leadingIcon: String?
+    var icon = "arrow.right"
     var fontSize: CGFloat = 10
     var horizontalPadding: CGFloat = 9
     var verticalPadding: CGFloat = 4
     var minHeight: CGFloat = 22
     var action: () -> Void
-    
-    @ObservedObject var themeManager = ThemeManager.shared
-    @State private var isHovered = false
-    
+
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                if let leading = leadingIcon {
-                    Image(systemName: leading)
-                        .font(.system(size: max(8, fontSize - 1), weight: .semibold))
-                        .foregroundStyle(isHovered ? (themeManager.currentTheme == .engineeringV2 ? Color(hex: "050608") : Color.black) : (themeManager.currentTheme == .engineeringV2 ? V2Colors.ice1 : Color.white))
-                } else {
-                    Circle()
-                        .fill(isHovered ? (themeManager.currentTheme == .engineeringV2 ? Color(hex: "050608") : Color.black) : (themeManager.currentTheme == .engineeringV2 ? V2Colors.ice1 : Color.white))
-                        .frame(width: 4, height: 4)
-                }
-                
-                Text(text)
-                    .font(.system(size: fontSize, weight: .bold, design: .monospaced))
-                    .foregroundStyle(isHovered ? (themeManager.currentTheme == .engineeringV2 ? Color(hex: "050608") : Color.black) : (themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white))
-                
-                if isHovered {
-                    Image(systemName: icon)
-                        .font(.system(size: max(8, fontSize - 1), weight: .bold))
-                        .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? Color(hex: "050608") : Color.black)
-                }
-            }
-            .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, verticalPadding)
+        V2GlassButton(title: text, icon: leadingIcon ?? (icon.isEmpty ? nil : icon), isKey: true, action: action)
             .frame(minHeight: minHeight)
-            .background {
-                if isHovered {
-                    if themeManager.currentTheme == .engineeringV2 {
-                        V2Colors.livingIceHGradient
-                            .clipShape(Capsule())
-                    } else {
-                        Color.white
-                            .clipShape(Capsule())
-                    }
-                } else {
-                    (themeManager.currentTheme == .engineeringV2 ? V2Colors.ice.opacity(0.12) : Color.white.opacity(0.08))
-                        .clipShape(Capsule())
-                }
-            }
-            .overlay(
-                Capsule()
-                    .stroke(isHovered ? (themeManager.currentTheme == .engineeringV2 ? V2Colors.ice2 : Color.white) : (themeManager.currentTheme == .engineeringV2 ? V2Colors.ice.opacity(0.25) : Color.white.opacity(0.18)), lineWidth: 1)
-            )
-            .animation(.easeInOut(duration: 0.15), value: isHovered)
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
     }
 }
 
-// MARK: - V2 Module Header & Glass Button (Matching V2 Engineering HUD)
+@MainActor
 struct V2ModuleHeader<TrailingContent: View>: View {
     let tab: NotchTab
     let statusText: String
     let trailing: TrailingContent
-    @ObservedObject var themeManager = ThemeManager.shared
-    
+    @ObservedObject private var theme = ThemeManager.shared
+
     init(tab: NotchTab, statusText: String, @ViewBuilder trailing: () -> TrailingContent) {
         self.tab = tab
         self.statusText = statusText
         self.trailing = trailing()
     }
-    
+
     var body: some View {
         HStack(spacing: 8) {
-            // Index (01, 02...)
-            Text(tab.indexString)
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.faint : Color.secondary)
-            
-            // Title
             Text(tab.localizedTitle)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
-            
-            // Tier Badge (Приём / Контур / Сервис)
-            Text(tab.tier.localizedTitle.uppercased())
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.dim : Color.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(
-                    Capsule()
-                        .fill(themeManager.currentTheme == .engineeringV2 ? V2Colors.ice.opacity(0.10) : Color.white.opacity(0.08))
-                )
-                .overlay(
-                    Capsule()
-                        .stroke(themeManager.currentTheme == .engineeringV2 ? V2Colors.ice.opacity(0.22) : Color.white.opacity(0.15), lineWidth: 1)
-                )
-            
-            Spacer()
-            
-            // Dynamic Status Text
-            Text(statusText.uppercased())
-                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.faint : Color.secondary)
-                .lineLimit(1)
-            
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(V2Colors.milk)
+                .accessibilityAddTraits(.isHeader)
+                .fixedSize()
+            if !statusText.isEmpty {
+                Text(statusText)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(V2Colors.dim)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(statusText)
+                    .layoutPriority(-1)
+            }
+            Spacer(minLength: 0)
             trailing
         }
         .padding(.horizontal, 16)
@@ -325,176 +106,123 @@ extension V2ModuleHeader where TrailingContent == EmptyView {
     }
 }
 
+@MainActor
 struct V2GlassButton: View {
     let title: String
-    var icon: String? = nil
-    var isKey: Bool = false
+    var icon: String?
+    var isKey = false
     var action: () -> Void
-    
-    @ObservedObject var themeManager = ThemeManager.shared
-    @State private var isHovered = false
-    
-    private var fgColor: Color {
-        if isHovered {
-            return themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white
-        } else {
-            return themeManager.currentTheme == .engineeringV2 ? (isKey ? V2Colors.milk : V2Colors.dim) : Color.white.opacity(0.7)
-        }
-    }
-    
-    private var bgColor: Color {
-        if themeManager.currentTheme == .engineeringV2 {
-            return isHovered ? V2Colors.ice.opacity(0.22) : (isKey ? V2Colors.ice.opacity(0.15) : V2Colors.ice.opacity(0.06))
-        } else {
-            return Color.white.opacity(isHovered ? 0.18 : 0.08)
-        }
-    }
-    
-    private var strokeColor: Color {
-        if themeManager.currentTheme == .engineeringV2 {
-            return isHovered ? V2Colors.ice2.opacity(0.5) : (isKey ? V2Colors.ice.opacity(0.35) : V2Colors.ice.opacity(0.16))
-        } else {
-            return Color.white.opacity(isHovered ? 0.3 : 0.12)
-        }
-    }
-    
+
+    @Environment(\.isEnabled) private var enabled
+    @ObservedObject private var theme = ThemeManager.shared
+    @State private var hovered = false
+    private var accent: Color { theme.currentTheme == .engineeringV2 ? V2Colors.ice1 : .white }
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                if let icon = icon {
-                    Image(systemName: icon)
-                        .font(.system(size: 9.5, weight: .semibold))
+            HStack(spacing: 5) {
+                if let icon, !icon.isEmpty {
+                    Image(systemName: icon).font(.system(size: 11, weight: .semibold))
                 }
                 Text(title)
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.93)
             }
-            .foregroundStyle(fgColor)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3.5)
-            .background(RoundedRectangle(cornerRadius: 6).fill(bgColor))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(strokeColor, lineWidth: 1))
+            .padding(.horizontal, 9)
+            .frame(minHeight: 25)
+            .foregroundStyle(isKey ? V2Colors.void : (hovered ? .white : V2Colors.milk))
+            .background {
+                let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+                if isKey {
+                    shape.fill(hovered ? .white : accent)
+                } else {
+                    shape.fill(Color.white.opacity(hovered ? 0.14 : 0.065))
+                    shape.strokeBorder(Color.white.opacity(hovered ? 0.26 : 0.13))
+                }
+            }
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
+        .opacity(enabled ? 1 : 0.52)
+        .onHover { hovered = $0 }
+        .help(title)
+        .accessibilityLabel(title)
     }
 }
 
-// MARK: - V2 Chip (Capsule Status Indicator)
-enum V2ChipStyle {
-    case ice
-    case warn
-    case crit
-    case dim
-}
+enum V2ChipStyle { case ice, warn, crit, dim }
 
+@MainActor
 struct V2Chip: View {
     let text: String
-    var style: V2ChipStyle = .dim
-    var icon: String? = nil
-    @ObservedObject var themeManager = ThemeManager.shared
-    
+    var style: V2ChipStyle
+    var icon: String?
+    @ObservedObject private var theme = ThemeManager.shared
+
     init(_ text: String, style: V2ChipStyle = .dim, icon: String? = nil) {
         self.text = text
         self.style = style
         self.icon = icon
     }
-    
-    private var fgColor: Color {
-        if themeManager.currentTheme == .engineeringV2 {
-            switch style {
-            case .ice: return Color(hex: "BFDCEA")
-            case .warn: return V2Colors.amber
-            case .crit: return V2Colors.red
-            case .dim: return V2Colors.dim
-            }
-        } else {
-            switch style {
-            case .ice: return .cyan
-            case .warn: return .orange
-            case .crit: return .red
-            case .dim: return .secondary
-            }
+
+    private var foreground: Color {
+        switch style {
+        case .ice: return theme.currentTheme == .engineeringV2 ? V2Colors.ice1 : .white
+        case .warn: return V2Colors.amber
+        case .crit: return V2Colors.red
+        case .dim: return V2Colors.dim
         }
     }
-    
-    private var bgColor: Color {
-        if themeManager.currentTheme == .engineeringV2 {
-            switch style {
-            case .ice: return Color(hex: "8FB7CC").opacity(0.14)
-            case .warn: return V2Colors.amber.opacity(0.12)
-            case .crit: return V2Colors.red.opacity(0.12)
-            case .dim: return Color.white.opacity(0.04)
-            }
-        } else {
-            return fgColor.opacity(0.15)
-        }
-    }
-    
-    private var borderColor: Color {
-        if themeManager.currentTheme == .engineeringV2 {
-            switch style {
-            case .ice: return Color(hex: "8FB7CC").opacity(0.32)
-            case .warn: return V2Colors.amber.opacity(0.32)
-            case .crit: return V2Colors.red.opacity(0.34)
-            case .dim: return Color.white.opacity(0.12)
-            }
-        } else {
-            return fgColor.opacity(0.3)
-        }
-    }
-    
+
     var body: some View {
-        HStack(spacing: 3.5) {
-            if let icon = icon {
-                Image(systemName: icon)
-                    .font(.system(size: 8, weight: .bold))
-            }
-            Text(text)
-                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+        HStack(spacing: 4) {
+            if let icon { Image(systemName: icon).font(.system(size: 10)) }
+            Text(text).font(.system(size: 10.5, weight: .semibold)).lineLimit(1)
         }
+        .foregroundStyle(foreground)
         .padding(.horizontal, 7)
-        .padding(.vertical, 2.5)
-        .foregroundStyle(fgColor)
-        .background(Capsule().fill(bgColor))
-        .overlay(Capsule().stroke(borderColor, lineWidth: 1))
+        .frame(height: 20)
+        .background(foreground.opacity(0.11), in: .capsule)
+        .help(text)
     }
 }
 
-// MARK: - V2 Gauge Bar (Instrument Meter)
+@MainActor
 struct V2Gauge: View {
-    let progress: Double // 0.0 to 1.0
-    var isWarning: Bool = false
-    var isCritical: Bool = false
-    @ObservedObject var themeManager = ThemeManager.shared
-    
+    let progress: Double
+    var isWarning: Bool
+    var isCritical: Bool
+    @ObservedObject private var theme = ThemeManager.shared
+
     init(progress: Double, isWarning: Bool = false, isCritical: Bool = false) {
-        self.progress = max(0, min(1, progress))
+        self.progress = progress.isFinite ? max(0, min(1, progress)) : 0
         self.isWarning = isWarning
         self.isCritical = isCritical
     }
-    
+
+    private var color: Color {
+        if isCritical { return V2Colors.red }
+        if isWarning { return V2Colors.amber }
+        return theme.currentTheme == .engineeringV2 ? V2Colors.ice : .white
+    }
+
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                // Background track
-                Capsule()
-                    .fill(Color.white.opacity(0.08))
-                
-                // Progress fill
-                Capsule()
-                    .fill(
-                        isCritical
-                            ? AnyShapeStyle(V2Colors.red)
-                            : (isWarning
-                                ? AnyShapeStyle(V2Colors.amber)
-                                : (themeManager.currentTheme == .engineeringV2
-                                    ? AnyShapeStyle(V2Colors.livingIceHGradient)
-                                    : AnyShapeStyle(Color.white.opacity(0.85))))
-                    )
-                    .frame(width: max(4, geo.size.width * CGFloat(progress)))
+                Capsule().fill(Color.white.opacity(0.12))
+                Capsule().fill(color).frame(width: geo.size.width * CGFloat(progress))
+                HStack(spacing: 0) {
+                    ForEach(0..<10, id: \.self) { tick in
+                        Spacer(minLength: 0)
+                        if tick < 9 { Rectangle().fill(V2Colors.ink).frame(width: 1.5) }
+                    }
+                }
             }
         }
-        .frame(height: 5)
+        .frame(height: 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(loc("Remaining", "Осталось"))
+        .accessibilityValue(progress.formatted(.percent.precision(.fractionLength(0))))
     }
 }
-

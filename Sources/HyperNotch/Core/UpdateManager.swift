@@ -1,239 +1,150 @@
-import Foundation
 import AppKit
+import Combine
+import HyperNotchCore
 
 @MainActor
-class UpdateManager: NSObject, ObservableObject, URLSessionDownloadDelegate {
+final class UpdateManager: ObservableObject {
     static let shared = UpdateManager()
-    
-    @Published var isChecking: Bool = false
-    @Published var isDownloading: Bool = false
-    @Published var downloadProgress: Double = 0.0
-    @Published var updateAvailable: Bool = false
-    @Published var latestVersion: String = ""
-    @Published var releaseNotes: String = ""
-    @Published var statusMessage: String? = nil
-    @Published var errorMessage: String? = nil
-    @Published var isUpToDate: Bool = false
-    
-    private var downloadUrl: URL?
-    private var downloadContinuation: CheckedContinuation<URL, Error>?
-    
+
+    @Published private(set) var isChecking = false
+    @Published private(set) var isDownloading = false
+    @Published private(set) var downloadProgress = 0.0
+    @Published private(set) var updateAvailable = false
+    @Published private(set) var latestVersion = ""
+    @Published private(set) var releaseNotes = ""
+    @Published private(set) var statusMessage: String?
+    @Published private(set) var errorMessage: String?
+    @Published private(set) var isUpToDate = false
+
+    private var release: UpdateRelease?
+    private var clearStatus: Task<Void, Never>?
+
     var currentVersion: String {
-        return Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.7.0"
     }
-    
-    private let repoOwner = "qawwali6969"
-    private let repoName = "HyperNotch"
-    
+
     func checkForUpdates(silent: Bool = false) async {
-        guard !isChecking && !isDownloading else { return }
-        
+        guard !isChecking, !isDownloading else { return }
         isChecking = true
+        defer { isChecking = false }
+        clearStatus?.cancel()
+        isUpToDate = false
         errorMessage = nil
-        if !silent {
-            statusMessage = "Проверка обновлений на GitHub..."
-        }
-        
-        let apiUrlString = "https://api.github.com/repos/\(repoOwner)/\(repoName)/releases/latest"
-        guard let url = URL(string: apiUrlString) else {
-            isChecking = false
-            return
-        }
-        
-        var request = URLRequest(url: url)
-        request.setValue("application/vnd.github.v3+json", forHTTPHeaderField: "Accept")
+        statusMessage = silent ? nil : loc("Checking GitHub…", "Проверка на GitHub…")
+
+        var request = URLRequest(url: UpdateRelease.latest, cachePolicy: .reloadIgnoringLocalCacheData,
+                                 timeoutInterval: 15)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("HyperNotch-App", forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 10
-        
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
-                isChecking = false
-                if !silent {
-                    errorMessage = "Не удалось связаться с GitHub (код \((response as? HTTPURLResponse)?.statusCode ?? 0))"
-                }
-                return
-            }
-            
-            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let tagName = json["tag_name"] as? String else {
-                isChecking = false
-                return
-            }
-            
-            let body = json["body"] as? String ?? ""
-            let assets = json["assets"] as? [[String: Any]] ?? []
-            
-            // Find ZIP asset
-            var zipUrl: URL? = nil
-            for asset in assets {
-                if let name = asset["name"] as? String, name.hasSuffix(".zip"),
-                   let downloadUrlStr = asset["browser_download_url"] as? String,
-                   let assetUrl = URL(string: downloadUrlStr) {
-                    zipUrl = assetUrl
-                    break
-                }
-            }
-            
-            let cleanLatest = tagName.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
-            let cleanCurrent = currentVersion.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
-            
-            isChecking = false
-            
-            if isVersion(cleanLatest, newerThan: cleanCurrent) && zipUrl != nil {
-                updateAvailable = true
-                latestVersion = tagName
-                releaseNotes = body
-                downloadUrl = zipUrl
-                statusMessage = "Доступно обновление \(tagName)!"
-            } else {
-                updateAvailable = false
-                if !silent {
-                    isUpToDate = true
-                    statusMessage = "У вас установлена последняя версия (v\(cleanCurrent))"
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-                        self?.isUpToDate = false
-                        self?.statusMessage = nil
-                    }
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  http.url == UpdateRelease.latest else { throw URLError(.badServerResponse) }
+            release = try UpdateRelease.available(in: data, current: currentVersion)
+            updateAvailable = release != nil
+            latestVersion = release.map { "v" + $0.version } ?? ""
+            releaseNotes = release?.notes ?? ""
+            if updateAvailable {
+                statusMessage = loc("Update available: \(latestVersion)", "Доступно обновление \(latestVersion)")
+            } else if !silent {
+                isUpToDate = true
+                statusMessage = loc("You’re up to date (v\(currentVersion))",
+                                    "Установлена последняя версия (v\(currentVersion))")
+                clearStatus = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                    self?.isUpToDate = false
+                    self?.statusMessage = nil
                 }
             }
         } catch {
-            isChecking = false
+            statusMessage = nil
             if !silent {
-                errorMessage = "Ошибка подключения: \(error.localizedDescription)"
+                errorMessage = error is UpdateRelease.Invalid || error is DecodingError
+                    ? loc("Incomplete release. Check again later.", "Релиз неполный. Проверьте позже.")
+                    : loc("GitHub check failed: ", "Ошибка проверки GitHub: ") + error.localizedDescription
             }
         }
     }
-    
+
     func installUpdate() async {
-        guard let url = downloadUrl, !isDownloading else { return }
-        
+        guard let release, !isChecking, !isDownloading else { return }
         isDownloading = true
-        downloadProgress = 0.05
-        statusMessage = "Загрузка обновления..."
+        downloadProgress = 0
         errorMessage = nil
-        
+        statusMessage = loc("Downloading…", "Загрузка…")
         do {
-            let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
-            let tempZipUrl = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
-                self.downloadContinuation = continuation
-                let task = session.downloadTask(with: url)
-                task.resume()
+            let target = Bundle.main.bundleURL
+            guard target.pathExtension == "app", Bundle.main.bundleIdentifier == "dev.hypernotch.app",
+                  FileManager.default.isWritableFile(atPath: target.deletingLastPathComponent().path)
+            else { throw AppUpdate.Failure.location }
+
+            let progress = DownloadProgress(size: release.size) { [weak self] value in
+                guard let self, self.isDownloading else { return }
+                self.downloadProgress = max(self.downloadProgress, 0.9 * value)
             }
-            
-            statusMessage = "Установка и распаковка..."
-            downloadProgress = 0.95
-            
-            // Unpack in /tmp
-            let updateDir = URL(fileURLWithPath: "/tmp/HyperNotchUpdate")
-            try? FileManager.default.removeItem(at: updateDir)
-            try FileManager.default.createDirectory(at: updateDir, withIntermediateDirectories: true)
-            
-            let unzipProcess = Process()
-            unzipProcess.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-            unzipProcess.arguments = ["-q", "-o", tempZipUrl.path, "-d", updateDir.path]
-            try unzipProcess.run()
-            unzipProcess.waitUntilExit()
-            
-            // Locate unzipped .app
-            let contents = try FileManager.default.contentsOfDirectory(at: updateDir, includingPropertiesForKeys: nil)
-            guard let newAppUrl = contents.first(where: { $0.pathExtension == "app" }) else {
-                throw NSError(domain: "UpdateManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "Приложение не найдено в архиве"])
+            let (archive, response) = try await URLSession.shared.download(from: release.url, delegate: progress)
+            defer { try? FileManager.default.removeItem(at: archive) }
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  http.url?.scheme == "https" else { throw AppUpdate.Failure.download }
+
+            statusMessage = loc("Verifying update…", "Проверка обновления…")
+            downloadProgress = 0.94
+            try await AppUpdate.install(archive: archive, release: release, at: target) { app in
+                self.statusMessage = loc("Relaunching…", "Перезапуск…")
+                self.downloadProgress = 1
+                let config = NSWorkspace.OpenConfiguration()
+                config.createsNewApplicationInstance = true
+                let launched = try await NSWorkspace.shared.openApplication(at: app, configuration: config)
+                guard launched.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                      !launched.isTerminated else { throw AppUpdate.Failure.launch }
             }
-            
-            // Determine target installation path
-            var targetPath = "/Applications/HyperNotch.app"
-            let runningPath = Bundle.main.bundleURL.path
-            if runningPath.hasSuffix(".app") && FileManager.default.isWritableFile(atPath: runningPath) {
-                targetPath = runningPath
-            }
-            
-            statusMessage = "Перезапуск..."
-            downloadProgress = 1.0
-            
-            // Generate restart shell script
-            let currentPid = ProcessInfo.processInfo.processIdentifier
-            let scriptContent = """
-            #!/bin/bash
-            sleep 0.5
-            kill -9 \(currentPid) 2>/dev/null || true
-            rm -rf "\(targetPath)"
-            cp -R "\(newAppUrl.path)" "\(targetPath)"
-            xattr -rd com.apple.quarantine "\(targetPath)" 2>/dev/null || true
-            open "\(targetPath)"
-            rm -rf /tmp/HyperNotchUpdate "\(tempZipUrl.path)" /tmp/hypernotch_relaunch.sh
-            """
-            
-            let scriptUrl = URL(fileURLWithPath: "/tmp/hypernotch_relaunch.sh")
-            try scriptContent.write(to: scriptUrl, atomically: true, encoding: .utf8)
-            
-            let chmodProcess = Process()
-            chmodProcess.executableURL = URL(fileURLWithPath: "/bin/chmod")
-            chmodProcess.arguments = ["+x", scriptUrl.path]
-            try chmodProcess.run()
-            chmodProcess.waitUntilExit()
-            
-            let restartProcess = Process()
-            restartProcess.executableURL = URL(fileURLWithPath: "/bin/bash")
-            restartProcess.arguments = [scriptUrl.path]
-            try restartProcess.run()
-            
             NSApplication.shared.terminate(nil)
         } catch {
             isDownloading = false
+            downloadProgress = 0
             statusMessage = nil
-            errorMessage = "Ошибка обновления: \(error.localizedDescription)"
+            errorMessage = failureDescription(error)
         }
     }
-    
-    // MARK: - URLSessionDownloadDelegate
-    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        if totalBytesExpectedToWrite > 0 {
-            let progress = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
-            Task { @MainActor in
-                self.downloadProgress = progress * 0.9 // scale to 90%
-            }
+
+    private func failureDescription(_ error: Error) -> String {
+        guard let failure = error as? AppUpdate.Failure else { return error.localizedDescription }
+        switch failure {
+        case .location, .swap:
+            return loc("Move HyperNotch to a writable Applications folder and retry.",
+                       "Перенесите HyperNotch в доступную для записи папку «Программы» и повторите.")
+        case .download, .checksum:
+            return loc("Download failed verification. Retry.", "Проверка загруженного файла не пройдена. Повторите.")
+        case .extraction, .bundle, .signature:
+            return loc("The update is invalid or incompatible with this Mac.",
+                       "Обновление повреждено или несовместимо с этим Mac.")
+        case .launch:
+            return loc("Relaunch failed. Previous version restored.",
+                       "Не удалось запустить обновление. Прежняя версия восстановлена.")
+        case .recovery(let backup):
+            NSWorkspace.shared.activateFileViewerSelecting([backup])
+            return loc("Restore the previous app from: ", "Восстановите прежнюю версию из: ") + backup.path
         }
     }
-    
-    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        let destUrl = URL(fileURLWithPath: "/tmp/HyperNotchUpdate.zip")
-        try? FileManager.default.removeItem(at: destUrl)
-        do {
-            try FileManager.default.moveItem(at: location, to: destUrl)
-            Task { @MainActor in
-                self.downloadContinuation?.resume(returning: destUrl)
-                self.downloadContinuation = nil
-            }
-        } catch {
-            Task { @MainActor in
-                self.downloadContinuation?.resume(throwing: error)
-                self.downloadContinuation = nil
-            }
-        }
+}
+
+private final class DownloadProgress: NSObject, URLSessionDownloadDelegate {
+    let size: Int64
+    let report: @MainActor @Sendable (Double) -> Void
+
+    init(size: Int64, report: @escaping @MainActor @Sendable (Double) -> Void) {
+        self.size = size
+        self.report = report
     }
-    
-    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let error = error {
-            Task { @MainActor in
-                self.downloadContinuation?.resume(throwing: error)
-                self.downloadContinuation = nil
-            }
-        }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        guard totalBytesWritten <= size else { downloadTask.cancel(); return }
+        Task { @MainActor in self.report(Double(totalBytesWritten) / Double(self.size)) }
     }
-    
-    // Helper: Simple Semantic Version Comparison
-    private func isVersion(_ v1: String, newerThan v2: String) -> Bool {
-        let parts1 = v1.split(separator: ".").compactMap { Int($0) }
-        let parts2 = v2.split(separator: ".").compactMap { Int($0) }
-        
-        let maxCount = max(parts1.count, parts2.count)
-        for i in 0..<maxCount {
-            let num1 = i < parts1.count ? parts1[i] : 0
-            let num2 = i < parts2.count ? parts2[i] : 0
-            if num1 > num2 { return true }
-            if num1 < num2 { return false }
-        }
-        return false
-    }
+
+    // The async download API returns its own unique temporary URL to the caller.
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {}
 }

@@ -13,9 +13,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.6.0</string>
+    <string>1.7.0</string>
     <key>CFBundleVersion</key>
-    <string>16</string>
+    <string>17</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIconName</key>
@@ -27,7 +27,7 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>HyperNotch использует автоматизацию для установки будильников и напоминаний о сбросе лимитов.</string>
+    <string>HyperNotch использует автоматизацию для управления воспроизведением, открытия ссылок в выбранном браузере и сохранения заметки по вашей команде.</string>
     <key>NSScreenCaptureUsageDescription</key>
     <string>HyperNotch требуется доступ к экрану для создания скриншотов и оптического распознавания текста (OCR).</string>
 </dict>

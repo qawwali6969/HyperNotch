@@ -105,7 +105,7 @@ struct WebToolsView: View {
             // V2 Module Header
             V2ModuleHeader(
                 tab: .webTools,
-                statusText: "\(manager.items.count) \(loc("SERVICES", "СЕРВИСА")) · БРАУЗЕР НА КАЖДЫЙ"
+                statusText: loc("Saved: \(manager.items.count) · Find with ⌘K", "Сохранено: \(manager.items.count) · Поиск через ⌘K")
             ) {
                 // Target Browser Pill
                 Menu {
@@ -124,9 +124,9 @@ struct WebToolsView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "safari")
-                            .font(.system(size: 9))
+                            .font(.system(size: 11))
                         Text(manager.selectedBrowser.rawValue)
-                            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
                         Image(systemName: "chevron.down")
                             .font(.system(size: 7, weight: .bold))
                     }
@@ -138,16 +138,17 @@ struct WebToolsView: View {
                 }
                 .menuStyle(.borderlessButton)
                 
+                .menuIndicator(.hidden)
+                .fixedSize()
                 // Open Mode (Tab vs Window)
-                Picker("", selection: $manager.openMode) {
+                Picker(loc("Open mode", "Режим открытия"), selection: $manager.openMode) {
                     ForEach(OpenTargetMode.allCases) { mode in
                         Text(mode.localizedTitle).tag(mode)
                     }
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 120)
-                .scaleEffect(0.8)
+                .frame(width: 180)
                 
                 V2GlassButton(
                     title: showingAddSheet ? loc("Close", "Закрыть") : loc("Add", "Добавить"),
@@ -226,7 +227,7 @@ struct WebToolsView: View {
         HStack(spacing: 6) {
             TextField(loc("Title (Claude / Midjourney)", "Название (Claude / Midjourney)"), text: $newTitle)
                 .textFieldStyle(.plain)
-                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4.5)
@@ -238,7 +239,7 @@ struct WebToolsView: View {
             
             TextField(loc("URL (https://...)", "URL (https://...)"), text: $newUrl)
                 .textFieldStyle(.plain)
-                .font(.system(size: 9.5, design: .monospaced))
+                .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.ice1 : Color.white)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4.5)
@@ -268,9 +269,9 @@ struct WebToolsView: View {
                 }) {
                     HStack(spacing: 3) {
                         Image(systemName: cat.icon)
-                            .font(.system(size: 8))
+                            .font(.system(size: 11))
                         Text(cat.name)
-                            .font(.system(size: 8.5, weight: isSelected ? .bold : .medium, design: .monospaced))
+                            .font(.system(size: 11, weight: isSelected ? .bold : .medium))
                     }
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
@@ -294,9 +295,9 @@ struct WebToolsView: View {
             Toggle(isOn: $useFavicon) {
                 HStack(spacing: 3) {
                     Image(systemName: "globe")
-                        .font(.system(size: 8.5))
+                        .font(.system(size: 11))
                     Text(loc("Use favicon", "Использовать favicon"))
-                        .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
                 }
                 .foregroundStyle(useFavicon ? (themeManager.currentTheme == .engineeringV2 ? V2Colors.ice1 : Color.white) : (themeManager.currentTheme == .engineeringV2 ? V2Colors.faint : Color.secondary))
             }
@@ -345,6 +346,8 @@ struct WebToolsView: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(icon)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
                 .scaleEffect(isSelected ? 1.08 : 1.0)
             }
         }
@@ -357,7 +360,7 @@ struct WebToolsView: View {
                 Button(action: { selectedColor = color }) {
                     Circle()
                         .fill(colorFromName(color))
-                        .frame(width: 13, height: 13)
+                        .frame(width: 18, height: 18)
                         .overlay(
                             Circle()
                                 .stroke(Color.white, lineWidth: isSelected ? 2 : 0)
@@ -365,11 +368,23 @@ struct WebToolsView: View {
                         .shadow(color: colorFromName(color).opacity(isSelected ? 0.7 : 0.0), radius: 3)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(color)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
                 .scaleEffect(isSelected ? 1.2 : 1.0)
             }
         }
     }
     
+    private var validatedURL: URL? {
+        let input = newUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty else { return nil }
+        let string = input.contains("://") ? input : "https://" + input
+        guard let url = URL(string: string), let host = url.host, !host.isEmpty,
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              url.user == nil, url.password == nil else { return nil }
+        return url
+    }
+
     private var addFormActionButtons: some View {
         HStack(spacing: 6) {
             V2GlassButton(title: loc("Cancel", "Отмена")) {
@@ -381,10 +396,12 @@ struct WebToolsView: View {
             }
             
             V2GlassButton(title: loc("Add", "Добавить"), icon: "plus", isKey: true) {
-                let titleToSave = newTitle.isEmpty ? cleanHost(newUrl) : newTitle
+                guard let validatedURL else { return }
+                let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                let titleToSave = title.isEmpty ? cleanHost(validatedURL.absoluteString) : title
                 manager.addItem(
                     title: titleToSave,
-                    url: newUrl,
+                    url: validatedURL.absoluteString,
                     iconName: selectedIcon,
                     colorName: selectedColor,
                     useCustomFavicon: useFavicon
@@ -397,6 +414,7 @@ struct WebToolsView: View {
                     showingAddSheet = false
                 }
             }
+            .disabled(validatedURL == nil)
         }
     }
 
@@ -417,9 +435,19 @@ struct WebToolsView: View {
                 Spacer()
                 
                 addFormColorSwatches
-                
+            }
+            HStack(spacing: 8) {
+                if !newUrl.isEmpty && validatedURL == nil {
+                    Text(loc("Enter an HTTP or HTTPS address.", "Введите адрес HTTP или HTTPS."))
+                        .foregroundStyle(V2Colors.amber)
+                } else if useFavicon {
+                    Text(loc("Icon lookup sends the host to Google.", "При поиске значка домен передаётся Google."))
+                        .foregroundStyle(V2Colors.dim)
+                }
+                Spacer()
                 addFormActionButtons
             }
+            .font(.system(size: 11))
         }
         .padding(10)
         .heroGlassCard(cornerRadius: 13)
@@ -513,6 +541,8 @@ struct WebToolsView: View {
                             .padding(.horizontal, 2)
                         
                         dockAddButton
+                            .padding(.bottom, 19)
+                            .accessibilityLabel(loc("Add web app", "Добавить сайт"))
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
@@ -523,7 +553,7 @@ struct WebToolsView: View {
                 .frame(minWidth: geo.size.width, alignment: .center)
             }
         }
-        .frame(height: 90)
+        .frame(height: 119)
     }
     
     private var dockPillBackground: some View {
@@ -595,10 +625,10 @@ struct WebToolsView: View {
     
     private var tooltipDefaultText: some View {
         let browserName = manager.selectedBrowser.rawValue.uppercased()
-        let txt = loc("CLICK ICON TO OPEN IN \(browserName)", "КЛИКНИТЕ ДЛЯ ОТКРЫТИЯ В \(browserName)")
+        let txt = loc("Open in \(browserName) · Right-click to manage", "Открыть в \(browserName) · Правый клик для управления")
         let fgColor = themeManager.currentTheme == .engineeringV2 ? V2Colors.faint : Color.secondary
         return Text(txt)
-            .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+            .font(.system(size: 11, weight: .semibold, design: .monospaced))
             .foregroundStyle(fgColor)
     }
     
@@ -610,16 +640,16 @@ struct WebToolsView: View {
         let capsuleStroke = themeManager.currentTheme == .engineeringV2 ? V2Colors.ice.opacity(0.25) : Color.white.opacity(0.12)
         
         HStack(spacing: 5) {
-            Text(item.title.uppercased())
-                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+            Text(item.title).lineLimit(1).truncationMode(.middle)
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
                 .foregroundStyle(titleColor)
             
             Text("·")
-                .font(.system(size: 9.5, weight: .bold))
+                .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(V2Colors.faint)
             
-            Text(cleanHost(item.url))
-                .font(.system(size: 9, design: .monospaced))
+            Text(cleanHost(item.url)).lineLimit(1).truncationMode(.middle)
+                .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(hostColor)
         }
         .padding(.horizontal, 9)
@@ -664,6 +694,7 @@ struct WebToolsView: View {
 
 // MARK: - HeroDock Icon Button
 struct DockItemButton: View {
+    @State private var confirmRemove = false
     let item: WebToolItem
     let isHovered: Bool
     let onHover: (Bool) -> Void
@@ -713,7 +744,8 @@ struct DockItemButton: View {
     
     var body: some View {
         Button(action: onTap) {
-            ZStack(alignment: .topTrailing) {
+            VStack(spacing: 6) {
+                ZStack {
                 RoundedRectangle(cornerRadius: 11)
                     .fill(bgFill)
                     .frame(width: 44, height: 44)
@@ -746,21 +778,26 @@ struct DockItemButton: View {
                         y: isHovered ? 3 : 1
                     )
                 
-                if isHovered {
-                    Button(action: onDelete) {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : .white.opacity(0.9))
-                            .background(Circle().fill(themeManager.currentTheme == .engineeringV2 ? Color(hex: "0B0E12") : Color.black.opacity(0.6)))
-                    }
-                    .buttonStyle(.plain)
-                    .offset(x: 2, y: -2)
                 }
+                Text(item.title).lineLimit(1).truncationMode(.middle)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(isHovered ? V2Colors.milk : V2Colors.dim)
             }
-            .scaleEffect(isHovered ? 1.08 : 1.0)
-            .offset(y: isHovered ? -2 : 0)
+            .frame(width: 80)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .onHover { onHover($0) }
+        .help("\(item.title) · \(URL(string: item.url)?.host ?? "")")
+        .accessibilityLabel(item.title)
+        .contextMenu {
+            Button(loc("Open", "Открыть"), action: onTap)
+            Button(loc("Remove from dock…", "Убрать из дока…"), role: .destructive) { confirmRemove = true }
+        }
+        .accessibilityAction(named: Text(loc("Remove from dock", "Убрать из дока"))) { confirmRemove = true }
+        .alert(loc("Remove web app?", "Убрать сайт из дока?"), isPresented: $confirmRemove) {
+            Button(loc("Cancel", "Отмена"), role: .cancel) {}
+            Button(loc("Remove", "Убрать"), role: .destructive, action: onDelete)
+        } message: { Text(verbatim: item.title) }
     }
 }

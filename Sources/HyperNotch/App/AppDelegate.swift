@@ -96,6 +96,7 @@ class NotchWindow: NSPanel, NSDraggingDestination {
     
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown {
+            if NotchStateCoordinator.shared.handleShortcut(event) { return }
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             let isCmd = flags.contains(.command)
             let isCtrl = flags.contains(.control)

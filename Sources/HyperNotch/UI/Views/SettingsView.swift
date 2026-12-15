@@ -1,489 +1,310 @@
 import SwiftUI
 
+@MainActor
 struct SettingsView: View {
-    @ObservedObject var clipboard = ClipboardManager.shared
-    @ObservedObject var webTools = WebToolsManager.shared
-    @ObservedObject var coordinator = NotchStateCoordinator.shared
-    @ObservedObject var quickAI = QuickAIEngine.shared
-    @ObservedObject var llmTracker = LLMTrackerManager.shared
-    @ObservedObject var localization = LocalizationManager.shared
-    @ObservedObject var updater = UpdateManager.shared
-    @ObservedObject var themeManager = ThemeManager.shared
-    @State private var clearedNotification = false
-    
-    // API Key entry states
-    @State private var newGeminiKey: String = ""
-    @State private var newZaiKey: String = ""
-    @State private var isEditingGemini = false
-    @State private var isEditingZai = false
-    
-    var body: some View {
-        VStack(spacing: 8) {
-            // V2 Module Header
-            V2ModuleHeader(
-                tab: .settings,
-                statusText: loc("LOCAL ONLY · NO TELEMETRY", "ЛОКАЛЬНО · ТЕЛЕМЕТРИИ НЕТ")
-            )
-            
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 10) {
-                    // Section 0: Design Theme (Default: V2 Engineering HUD, Switchable to V1 Classic)
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "paintpalette.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.ice1 : Color.white)
-                            .shadow(color: (themeManager.currentTheme == .engineeringV2 ? V2Colors.ice1 : Color.white).opacity(0.4), radius: 3)
-                        
-                        Text(loc("DESIGN THEME", "ТЕМА ОФОРМЛЕНИЯ"))
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
-                        
-                        Spacer()
-                        
-                        Text(loc("Default: V2 Engineering", "По умолчанию: V2 Инженерный"))
-                            .font(.system(size: 8.5, design: .monospaced))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.ice1 : Color.secondary)
-                    }
-                    
-                    HStack(spacing: 10) {
-                        ForEach(AppTheme.allCases) { theme in
-                            let isSelected = themeManager.currentTheme == theme
-                            Button(action: {
-                                themeManager.setTheme(theme)
-                            }) {
-                                HStack(spacing: 8) {
-                                    Image(systemName: theme.icon)
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(
-                                            isSelected
-                                                ? (theme == .engineeringV2 ? V2Colors.ice1 : Color.white)
-                                                : Color.secondary
-                                        )
-                                    
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 5) {
-                                            Text(theme.displayName)
-                                                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                                .foregroundStyle(isSelected ? (theme == .engineeringV2 ? V2Colors.milk : Color.white) : Color.secondary)
-                                            
-                                            if theme == .engineeringV2 {
-                                                Text("DEFAULT")
-                                                    .font(.system(size: 7.5, weight: .heavy, design: .monospaced))
-                                                    .padding(.horizontal, 4)
-                                                    .padding(.vertical, 1.5)
-                                                    .background(Capsule().fill(V2Colors.ice1.opacity(0.2)))
-                                                    .foregroundStyle(V2Colors.ice1)
-                                            }
-                                        }
-                                        
-                                        Text(theme.subtitle)
-                                            .font(.system(size: 8, design: .monospaced))
-                                            .foregroundStyle(Color.secondary)
-                                            .lineLimit(1)
-                                    }
-                                    
-                                    Spacer()
-                                    
-                                    if isSelected {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(theme == .engineeringV2 ? V2Colors.ice1 : Color.white)
-                                    }
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 8)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .fill(
-                                            isSelected
-                                                ? (theme == .engineeringV2 ? V2Colors.ice.opacity(0.12) : Color.white.opacity(0.12))
-                                                : Color.white.opacity(0.04)
-                                        )
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .stroke(
-                                            isSelected
-                                                ? (theme == .engineeringV2 ? V2Colors.ice2.opacity(0.6) : Color.white.opacity(0.4))
-                                                : Color.white.opacity(0.08),
-                                            lineWidth: 1
-                                        )
-                                )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .padding(10)
-                .heroGlassCard(cornerRadius: 13)
-                
-                // Section 1: Language Selection (Default: English, Switchable to Russian)
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "globe")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
-                        
-                        Text(loc("INTERFACE LANGUAGE", "ЯЗЫК ИНТЕРФЕЙСА"))
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
-                        
-                        Spacer()
-                        
-                        Text(loc("Applied instantly", "Применяется мгновенно"))
-                            .font(.system(size: 8.5, design: .monospaced))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.faint : Color.secondary)
-                    }
-                    
-                    HStack(spacing: 16) {
-                        Text(loc("Select Language:", "Выберите язык:"))
-                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.dim : Color.secondary)
-                        
-                        Picker("", selection: Binding(
-                            get: { localization.currentLanguage },
-                            set: { localization.setLanguage($0) }
-                        )) {
-                            ForEach(AppLanguage.allCases) { lang in
-                                Text("\(lang.flag) \(lang.displayName)").tag(lang)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                        .frame(width: 220)
-                    }
-                }
-                .padding(10)
-                .heroGlassCard(cornerRadius: 13)
-                
-                // Section 2: Web Tools Browser Preferences
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "safari")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
-                        
-                        Text(loc("WEB TOOLS & BROWSER", "ВЕБ-ИНСТРУМЕНТЫ & БРАУЗЕР"))
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
-                    }
-                    
-                    HStack(spacing: 16) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(loc("Default Browser:", "Браузер по умолчанию:"))
-                                .font(.system(size: 9, weight: .medium, design: .monospaced))
-                                .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.dim : Color.secondary)
-                            
-                            Picker("", selection: $webTools.selectedBrowser) {
-                                ForEach(TargetBrowser.allCases) { browser in
-                                    Text(browser.rawValue).tag(browser)
-                                }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .frame(width: 170)
-                        }
-                        
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(loc("Open Mode:", "Режим открытия:"))
-                                .font(.system(size: 9, weight: .medium, design: .monospaced))
-                                .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.dim : Color.secondary)
-                            
-                            Picker("", selection: $webTools.openMode) {
-                                ForEach(OpenTargetMode.allCases) { mode in
-                                    Text(mode.localizedTitle).tag(mode)
-                                }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.segmented)
-                            .frame(width: 200)
-                        }
-                    }
-                }
-                .padding(10)
-                .heroGlassCard(cornerRadius: 13)
-                
-                // Section 3: Quick AI Engine & API Provider Settings
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.ice1 : Color.white)
-                        
-                        Text(loc("QUICK AI & API PROVIDERS", "AI-ОТВЕТЫ И ВЫБОР ПРОВАЙДЕРА"))
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
-                        
-                        Spacer()
-                        
-                        Text(quickAI.selectedProvider.localizedSubtitle)
-                            .font(.system(size: 8.5, design: .monospaced))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.faint : Color.secondary)
-                    }
-                    
-                    // Provider selector
-                    HStack(spacing: 12) {
-                        Text(loc("Provider for quick responses:", "Провайдер для быстрых ответов:"))
-                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.dim : Color.secondary)
-                        
-                        Picker("", selection: $quickAI.selectedProvider) {
-                            ForEach(QuickAIProvider.allCases) { provider in
-                                Text(provider.localizedName).tag(provider)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                        .frame(maxWidth: 320)
-                    }
-                    
-                    Divider().background(Color.white.opacity(0.08))
-                    
-                    // API Key Configurations
-                    HStack(spacing: 12) {
-                        // Gemini Key Block
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack {
-                                Text("Google Gemini API:")
-                                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.dim : Color.secondary)
-                                
-                                Spacer()
-                                
-                                if !llmTracker.geminiApiKey.isEmpty {
-                                    V2Chip(loc("Configured", "Настроен"), style: .ice, icon: "checkmark")
-                                }
-                            }
-                            
-                            HStack(spacing: 4) {
-                                SecureField(llmTracker.geminiApiKey.isEmpty ? loc("Paste AIzaSy...", "Вставьте AIzaSy...") : "••••••••••••••••", text: $newGeminiKey)
-                                    .textFieldStyle(.plain)
-                                    .font(.system(size: 9.5, design: .monospaced))
-                                    .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
-                                    .padding(4)
-                                    .heroInputBox(cornerRadius: 6)
-                                
-                                V2GlassButton(title: loc("Save", "Сохранить"), icon: "checkmark", isKey: true) {
-                                    let clean = newGeminiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    if !clean.isEmpty {
-                                        llmTracker.geminiApiKey = clean
-                                        newGeminiKey = ""
-                                    }
-                                }
-                            }
-                        }
-                        
-                        // Z.ai Key Block
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack {
-                                Text("Z.ai (BigModel) API:")
-                                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.dim : Color.secondary)
-                                
-                                Spacer()
-                                
-                                if !llmTracker.zaiApiKey.isEmpty {
-                                    V2Chip(loc("Configured", "Настроен"), style: .ice, icon: "checkmark")
-                                }
-                            }
-                            
-                            HStack(spacing: 4) {
-                                SecureField(llmTracker.zaiApiKey.isEmpty ? loc("Paste id.secret...", "Вставьте id.secret...") : "••••••••••••••••", text: $newZaiKey)
-                                    .textFieldStyle(.plain)
-                                    .font(.system(size: 9.5, design: .monospaced))
-                                    .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
-                                    .padding(4)
-                                    .heroInputBox(cornerRadius: 6)
-                                
-                                V2GlassButton(title: loc("Save", "Сохранить"), icon: "checkmark", isKey: true) {
-                                    let clean = newZaiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    if !clean.isEmpty {
-                                        llmTracker.zaiApiKey = clean
-                                        newZaiKey = ""
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    
-                    // Token explanation footnote
-                    HStack(spacing: 4) {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 8.5))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.dim : Color.secondary)
-                        Text(loc(
-                            "Usage: ~100–300 tokens per answer. Gemini 2.0 Flash is free (15 RPM / 1M tokens/day). All keys are encrypted in Apple Keychain.",
-                            "Расход: ~100–300 токенов на ответ. Gemini 2.0 Flash бесплатен (15 RPM / 1M токенов/день). Все ключи хранятся в зашифрованном Apple Keychain."
-                        ))
-                        .font(.system(size: 8, design: .monospaced))
-                        .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.faint : Color.secondary)
-                    }
-                }
-                .padding(10)
-                .heroGlassCard(cornerRadius: 13)
-                
-                // Section 4: Data Management & Buffer Maintenance
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "wrench.and.screwdriver.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
-                        
-                        Text(loc("DATA MANAGEMENT", "УПРАВЛЕНИЕ ДАННЫМИ"))
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
-                    }
-                    
-                    HStack(spacing: 10) {
-                        VibeInteractiveHoverButton(
-                            text: loc("View AI Quotas", "Перейти к квотам AI"),
-                            leadingIcon: "sparkles",
-                            icon: "arrow.right",
-                            fontSize: 9.5,
-                            horizontalPadding: 10,
-                            verticalPadding: 5,
-                            minHeight: 24
-                        ) {
-                            coordinator.selectedTab = .aiQuota
-                        }
-                        
-                        Spacer()
-                        
-                        Button(action: {
-                            clipboard.clearAll()
-                            clearedNotification = true
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                                clearedNotification = false
-                            }
-                        }) {
-                            HStack(spacing: 4) {
-                                Image(systemName: clearedNotification ? "checkmark" : "trash")
-                                    .font(.system(size: 9))
-                                Text(clearedNotification ? loc("Clipboard cleared!", "Буфер очищен!") : loc("Clear clipboard history", "Очистить историю буфера"))
-                                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                            }
-                            .foregroundStyle(clearedNotification ? (themeManager.currentTheme == .engineeringV2 ? V2Colors.ice1 : Color.green) : V2Colors.red)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(clearedNotification ? V2Colors.ice.opacity(0.12) : V2Colors.red.opacity(0.12))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .stroke(clearedNotification ? V2Colors.ice.opacity(0.3) : V2Colors.red.opacity(0.3), lineWidth: 1)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(10)
-                .heroGlassCard(cornerRadius: 13)
-                
-                // Section 5: Software Updates & Version
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
-                        
-                        Text(loc("SOFTWARE UPDATES", "ОБНОВЛЕНИЯ ПРОГРАММЫ"))
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
-                        
-                        Spacer()
-                        
-                        V2Chip("v\(updater.currentVersion)", style: .ice)
-                    }
-                    
-                    if updater.updateAvailable {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Image(systemName: "sparkles")
-                                    .foregroundStyle(.yellow)
-                                Text(loc("New version \(updater.latestVersion) is available!", "Доступна новая версия \(updater.latestVersion)!"))
-                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(.white)
-                                
-                                Spacer()
-                                
-                                if updater.isDownloading {
-                                    HStack(spacing: 6) {
-                                        ProgressView()
-                                            .controlSize(.small)
-                                        Text(loc("Installing...", "Установка..."))
-                                            .font(.system(size: 9, design: .monospaced))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                } else {
-                                    Button(action: {
-                                        Task {
-                                            await updater.installUpdate()
-                                        }
-                                    }) {
-                                        HStack(spacing: 4) {
-                                            Image(systemName: "arrow.down.circle.fill")
-                                            Text(loc("Update & Relaunch", "Обновить и перезапустить"))
-                                        }
-                                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(.black)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(Color.green)
-                                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            
-                            if !updater.releaseNotes.isEmpty {
-                                Text(updater.releaseNotes.prefix(200) + (updater.releaseNotes.count > 200 ? "..." : ""))
-                                    .font(.system(size: 8.5, design: .monospaced))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(3)
-                            }
-                        }
-                        .padding(8)
-                        .background(Color.white.opacity(0.06))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                    } else {
-                        HStack(spacing: 10) {
-                            VibeInteractiveHoverButton(
-                                text: updater.isChecking ? loc("Checking...", "Проверка...") : loc("Check for Updates", "Проверить обновления"),
-                                leadingIcon: updater.isChecking ? "arrow.triangle.2.circlepath" : "arrow.clockwise",
-                                icon: "",
-                                fontSize: 9.5,
-                                horizontalPadding: 10,
-                                verticalPadding: 5,
-                                minHeight: 24
-                            ) {
-                                Task {
-                                    await updater.checkForUpdates(silent: false)
-                                }
-                            }
-                            
-                            if let msg = updater.statusMessage {
-                                Text(msg)
-                                    .font(.system(size: 8.5, design: .monospaced))
-                                    .foregroundStyle(updater.isUpToDate ? Color.green : Color.secondary)
-                            }
-                            
-                            if let err = updater.errorMessage {
-                                Text(err)
-                                    .font(.system(size: 8.5, design: .monospaced))
-                                    .foregroundStyle(Color.red.opacity(0.85))
-                            }
-                        }
-                    }
-                }
-                .padding(10)
-                .heroGlassCard(cornerRadius: 13)
+    @ObservedObject private var clipboard = ClipboardManager.shared
+    @ObservedObject private var web = WebToolsManager.shared
+    @ObservedObject private var coordinator = NotchStateCoordinator.shared
+    @ObservedObject private var ai = QuickAIEngine.shared
+    @ObservedObject private var tracker = LLMTrackerManager.shared
+    @ObservedObject private var localization = LocalizationManager.shared
+    @ObservedObject private var updater = UpdateManager.shared
+    @ObservedObject private var theme = ThemeManager.shared
+
+    private enum SectionID: String, CaseIterable {
+        case appearance, integrations, shortcuts, updates
+
+        @MainActor var title: String {
+            switch self {
+            case .appearance: return loc("Appearance", "Оформление")
+            case .integrations: return loc("Quick AI", "Быстрый AI")
+            case .shortcuts: return loc("Controls & data", "Управление")
+            case .updates: return loc("Updates", "Обновления")
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
+        }
+
+        var symbol: String {
+            switch self {
+            case .appearance: return "paintpalette"
+            case .integrations: return "sparkles"
+            case .shortcuts: return "keyboard"
+            case .updates: return "arrow.down.circle"
+            }
+        }
+    }
+
+    @State private var section: SectionID = .appearance
+    @State private var confirmClear = false
+    @State private var geminiKey = ""
+    @State private var zaiKey = ""
+
+    private var accent: Color { theme.currentTheme == .engineeringV2 ? V2Colors.ice1 : .white }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(NotchTab.settings.localizedTitle)
+                        .font(.system(size: 15, weight: .semibold))
+                    Spacer()
+                    Text("v\(updater.currentVersion)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(V2Colors.dim)
+                }
+                .padding(.horizontal, 9)
+                .frame(height: 29)
+                ForEach(SectionID.allCases, id: \.self) { item in
+                    sidebarButton(item)
+                }
+            }
+            .frame(width: 168)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    switch section {
+                    case .appearance: appearance
+                    case .integrations: integrations
+                    case .shortcuts: shortcuts
+                    case .updates: updates
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+            }
+            .id(section)
+            .heroGlassCard(cornerRadius: 15)
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 14)
+        .font(.system(size: 12))
+        .foregroundStyle(V2Colors.milk)
+        .onAppear {
+            if updater.updateAvailable || updater.isChecking || updater.errorMessage != nil { section = .updates }
+        }
+        .onChange(of: updater.isChecking) { _, checking in
+            if checking { section = .updates }
+        }
+    }
+
+    private func sidebarButton(_ item: SectionID) -> some View {
+        let active = item == section
+        return Button(action: { section = item }) {
+            HStack(spacing: 8) {
+                Image(systemName: item.symbol).frame(width: 17)
+                Text(item.title)
+                Spacer()
+                if item == .updates && (updater.updateAvailable || updater.errorMessage != nil) {
+                    Image(systemName: updater.errorMessage == nil ? "arrow.down" : "exclamationmark.triangle")
+                        .foregroundStyle(updater.errorMessage == nil ? V2Colors.lime : V2Colors.amber)
+                }
+            }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(active ? accent : V2Colors.dim)
+            .padding(.horizontal, 8)
+            .frame(height: 33)
+            .background(active ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityIdentifier("settings.\(item.rawValue)")
+    }
+
+    private var appearance: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                ForEach(AppTheme.allCases) { option in
+                    themePreview(option)
+                }
+            }
+            HStack {
+                Text(loc("Language", "Язык"))
+                Spacer()
+                Picker(loc("Language", "Язык"), selection: Binding(
+                    get: { localization.currentLanguage },
+                    set: { localization.setLanguage($0) }
+                )) {
+                    ForEach(AppLanguage.allCases) { language in
+                        Text(language.displayName).tag(language)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 208)
+            }
+            Divider()
+            HStack(spacing: 8) {
+                Text(loc("Open links in", "Открывать ссылки"))
+                Spacer()
+                Picker(loc("Browser", "Браузер"), selection: $web.selectedBrowser) {
+                    ForEach(TargetBrowser.allCases) { browser in
+                        Text(browser == .defaultBrowser ? loc("System default", "По умолчанию") : browser.rawValue)
+                            .tag(browser)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 148)
+                Picker(loc("Open mode", "Режим открытия"), selection: $web.openMode) {
+                    ForEach(OpenTargetMode.allCases) { mode in Text(mode.localizedTitle).tag(mode) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 180)
+            }
+        }
+    }
+
+    private func themePreview(_ option: AppTheme) -> some View {
+        let selected = option == theme.currentTheme
+        let orbit = option == .engineeringV2
+        let tint = orbit ? V2Colors.ice1 : Color.white
+        return Button(action: { theme.setTheme(option) }) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    OrbitalMark(tint: tint)
+                    Text(option.displayName).font(.system(size: 13, weight: .semibold))
+                    Spacer()
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected ? tint : V2Colors.faint)
+                }
+                Text(option.subtitle).font(.system(size: 11)).foregroundStyle(V2Colors.dim).lineLimit(1)
+                HStack(spacing: 4) {
+                    ForEach(0..<4, id: \.self) { index in
+                        let palette = orbit ? [V2Colors.ice, V2Colors.ice2, V2Colors.violet, V2Colors.lime]
+                            : [Color.white, Color(white: 0.8), Color(white: 0.65), Color(white: 0.45)]
+                        Capsule().fill(palette[index]).frame(height: 4)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            .padding(11)
+            .frame(maxWidth: .infinity)
+            .background(orbit ? Color(hex: "121F2D") : Color(white: 0.07), in: RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? tint : V2Colors.edge, lineWidth: 1.5) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(option.displayName)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("settings.theme.\(option.rawValue)")
+    }
+
+    private var integrations: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(loc("Quick AI provider", "Провайдер AI")).font(.headline)
+                Spacer()
+                Picker(loc("Provider", "Провайдер"), selection: $ai.selectedProvider) {
+                    ForEach(QuickAIProvider.allCases) { provider in Text(provider.localizedName).tag(provider) }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 326)
+            }
+            Text(loc("Quick AI sends your selected text to a provider. Auto may try Gemini, then Z.ai. Charges depend on your plan.",
+                     "Быстрый AI отправляет выбранный текст провайдеру. В авторежиме после Gemini возможен запрос к Z.ai. Стоимость зависит от тарифа."))
+                .foregroundStyle(V2Colors.dim)
+                .fixedSize(horizontal: false, vertical: true)
+            keyRow("Google Gemini", draft: $geminiKey, stored: $tracker.geminiApiKey)
+            keyRow("Z.ai", draft: $zaiKey, stored: $tracker.zaiApiKey)
+            V2GlassButton(title: loc("Providers and AI quotas", "Провайдеры и квоты AI"), icon: "arrow.right") {
+                coordinator.select(.aiQuota)
+            }
+        }
+    }
+
+    private func keyRow(_ name: String, draft: Binding<String>, stored: Binding<String>) -> some View {
+        HStack(spacing: 8) {
+            Text(name).frame(width: 105, alignment: .leading)
+            SecureField(stored.wrappedValue.isEmpty ? "API key" : loc("Replace saved key", "Заменить ключ"), text: draft)
+                .textFieldStyle(.plain)
+                .padding(7)
+                .heroInputBox()
+                .accessibilityLabel("\(name) API key")
+            if !stored.wrappedValue.isEmpty {
+                V2Chip(loc("Saved", "Сохранён"), style: .ice, icon: "checkmark")
+            }
+            V2GlassButton(title: loc("Save", "Сохранить"), icon: "checkmark") {
+                let value = draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !value.isEmpty else { return }
+                stored.wrappedValue = value
+                draft.wrappedValue = ""
+            }
+            .disabled(draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    private var shortcuts: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(loc("With HyperNotch focused", "Когда панель активна")).font(.headline)
+            shortcut("⌘K", loc("Find actions and web apps", "Поиск команд и сайтов"))
+            shortcut("⌘1–8", loc("Switch tabs", "Выбрать вкладку"))
+            shortcut("⌘P", loc("Pin or unpin the panel", "Закрепить или открепить панель"))
+            shortcut("Esc", loc("Clear command search, dismiss or collapse", "Сбросить поиск команд, закрыть или свернуть"))
+            Divider()
+            HStack(spacing: 8) {
+                Text(loc("Clipboard history", "История буфера"))
+                Spacer()
+                V2GlassButton(title: loc("Clear history…", "Очистить историю…"), icon: "trash") {
+                    confirmClear = true
+                }
+                .disabled(clipboard.history.isEmpty)
+                .alert(loc("Clear clipboard history?", "Очистить историю буфера?"), isPresented: $confirmClear) {
+                    Button(loc("Cancel", "Отмена"), role: .cancel) {}
+                    Button(loc("Clear all", "Удалить всё"), role: .destructive) { clipboard.clearAll() }
+                } message: {
+                    Text(loc("This removes all saved snippets, including pins.", "Все записи, в том числе закреплённые, будут удалены."))
+                }
+            }
+        }
+    }
+
+    private func shortcut(_ keys: String, _ title: String) -> some View {
+        HStack {
+            Text(title).foregroundStyle(V2Colors.dim)
+            Spacer()
+            Text(keys).font(.system(size: 12, weight: .semibold, design: .monospaced))
+        }
+    }
+
+    private var updates: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("HyperNotch \(updater.currentVersion)").font(.headline)
+                Spacer()
+                if updater.updateAvailable {
+                    V2Chip("→ \(updater.latestVersion)", style: .ice)
+                }
+                V2GlassButton(title: updater.isChecking ? loc("Checking…", "Проверка…") : loc("Check for updates", "Проверить обновления"),
+                              icon: "arrow.clockwise") {
+                    Task { await updater.checkForUpdates(silent: false) }
+                }
+                .disabled(updater.isChecking || updater.isDownloading)
+                .accessibilityIdentifier("settings.updates.check")
+            }
+            if let error = updater.errorMessage {
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(V2Colors.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let status = updater.statusMessage {
+                Text(status).foregroundStyle(updater.isUpToDate ? V2Colors.lime : V2Colors.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if updater.isDownloading {
+                ProgressView(value: min(1, max(0, updater.downloadProgress))) {
+                    Text(loc("Downloading update…", "Загрузка обновления…"))
+                }
+            } else if updater.updateAvailable {
+                V2GlassButton(title: loc("Update & relaunch", "Обновить и перезапустить"), icon: "arrow.down.circle", isKey: true) {
+                    Task { await updater.installUpdate() }
+                }
+                .disabled(updater.isChecking)
+                .accessibilityIdentifier("settings.updates.install")
+            }
+            if updater.updateAvailable && !updater.releaseNotes.isEmpty {
+                Divider()
+                Text(verbatim: updater.releaseNotes).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(V2Colors.dim)
+            }
         }
     }
 }
-}
-

@@ -11,12 +11,12 @@ public enum AppTheme: String, CaseIterable, Identifiable {
         switch self {
         case .engineeringV2:
             return LocalizationManager.shared.currentLanguage == .russian
-                ? "Инженерный прибор (V2 2026)"
-                : "Engineering HUD (V2 2026)"
+                ? "Orbital"
+                : "Orbital"
         case .classicV1:
             return LocalizationManager.shared.currentLanguage == .russian
-                ? "Классический Нео-Нуар (V1)"
-                : "Classic Neo-Noir (V1)"
+                ? "Монохром"
+                : "Monochrome"
         }
     }
     
@@ -24,37 +24,39 @@ public enum AppTheme: String, CaseIterable, Identifiable {
         switch self {
         case .engineeringV2:
             return LocalizationManager.shared.currentLanguage == .russian
-                ? "Жидкий чёрный, градиент «Живой лёд», точечный инструментальный свет"
-                : "Liquid black, Living Ice gradient, precision instrument HUD"
+                ? "Графит, голубой свет и лайм"
+                : "Graphite, cyan and lime"
         case .classicV1:
             return LocalizationManager.shared.currentLanguage == .russian
-                ? "Глубокий монохром, контрастное белое стекло"
-                : "Pitch black monochrome, high-contrast white glass"
+                ? "Чёрный и белый"
+                : "Black and white"
         }
     }
     
     public var icon: String {
         switch self {
-        case .engineeringV2: return "waveform.path.ecg"
+        case .engineeringV2: return "circle.hexagongrid"
         case .classicV1: return "circle.lefthalf.filled"
         }
     }
 }
 
-// MARK: - V2 Design Tokens (From V2 HyperNotch — Направление A «Инженерный прибор»)
+// MARK: - Orbital palette. Keep the persisted engineering_v2 ID for existing installs.
 public struct V2Colors {
-    public static let void = Color(hex: "050608")
-    public static let bg = Color(hex: "08090C")
-    public static let ink = Color(hex: "0A0D11")
-    public static let ink2 = Color(hex: "0D1115")
-    public static let milk = Color(hex: "EDF3F6")
-    public static let dim = Color(hex: "9AA5AD")
-    public static let faint = Color(hex: "6B757D")
-    public static let ice = Color(hex: "8FB7CC")
-    public static let ice1 = Color(hex: "A9CBDD")
-    public static let ice2 = Color(hex: "6FA9C4")
-    public static let amber = Color(hex: "C7A15E")
-    public static let red = Color(hex: "C4645A")
+    public static let void = Color(hex: "05070A")
+    public static let bg = Color(hex: "090D14")
+    public static let ink = Color(hex: "0D121B")
+    public static let ink2 = Color(hex: "141C28")
+    public static let milk = Color(hex: "F4F8FF")
+    public static let dim = Color(hex: "B0BDCA")
+    public static let faint = Color(hex: "8B9AAB")
+    public static let ice = Color(hex: "69DFFB")
+    public static let ice1 = Color(hex: "A4EDFF")
+    public static let ice2 = Color(hex: "68B7FF")
+    public static let violet = Color(hex: "B2A0FF")
+    public static let lime = Color(hex: "BBF588")
+    public static let amber = Color(hex: "FFC176")
+    public static let red = Color(hex: "FF9393")
     public static let edge = Color.white.opacity(0.09)
     public static let edge2 = Color.white.opacity(0.16)
     public static let line = Color.white.opacity(0.06)
@@ -89,15 +91,12 @@ public class ThemeManager: ObservableObject {
            let theme = AppTheme(rawValue: saved) {
             self.currentTheme = theme
         } else {
-            // Default is the brand new V2 Engineering HUD!
             self.currentTheme = .engineeringV2
         }
     }
     
     public func setTheme(_ theme: AppTheme) {
-        withAnimation(.easeInOut(duration: 0.25)) {
-            self.currentTheme = theme
-        }
+        currentTheme = theme
     }
 }
 
