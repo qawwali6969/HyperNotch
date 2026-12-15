@@ -97,8 +97,18 @@ final class NotchStateCoordinator: ObservableObject {
             NotificationCenter.default.post(name: .stepThroughCommands, object: event.keyCode == 125 ? 1 : -1)
             return true
         }
-        guard modifiers == .command else { return false }
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if selectedTab == .clipboard && !isPalettePresented && !QuickAIEngine.shared.isPresented,
+           (key == "p" || key == "з"),
+           modifiers == [.command, .shift] || modifiers == [.command, .option] {
+            if !event.isARepeat {
+                let clipboard = ClipboardManager.shared
+                if modifiers.contains(.option) { clipboard.pauseForQuarterHour() }
+                else { clipboard.setPaused(!clipboard.isPaused) }
+            }
+            return true
+        }
+        guard modifiers == .command else { return false }
         if let n = Int(key), (1...NotchTab.allCases.count).contains(n) {
             select(NotchTab.allCases[n - 1])
             return true

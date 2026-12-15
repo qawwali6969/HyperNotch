@@ -24,3 +24,9 @@
 `main` and GitHub Pages are not the app's update channel. The stable app polls the latest published release. Keep `HyperNotch-macOS.zip` as the canonical update asset. A public release is separate from a code merge and build verification. The historical 1.6.0 ZIP contains an arm64 executable only.
 
 A matching digest supplied by GitHub and an intact ad-hoc signature are integrity checks, not a Developer ID or Apple notarization. Do not describe a runner fixture as a physical MacBook, and do not claim the 1.6.0 client gains the new installer before it has installed 1.7.
+
+## Product references
+
+- [Apple: Designing for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos/) informed the keyboard-first, dismissible panel and familiar Mac controls.
+- [Raycast: Command aliases and hotkeys](https://manual.raycast.com/command-aliases-and-hotkeys) and [Clipboard History](https://manual.raycast.com/clipboard-history) informed direct access to repeated actions and visible history controls.
+- [Apple: NSPasteboard](https://developer.apple.com/documentation/appkit/nspasteboard/) documents Universal Clipboard. Local assembly means no network request from HyperNotch, not a guarantee that macOS cannot sync the user's clipboard.

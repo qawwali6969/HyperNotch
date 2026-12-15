@@ -1,6 +1,17 @@
 import SwiftUI
 import Foundation
 import WebKit
+import HyperNotchCore
+
+/// Metrics endpoints are explicit, so redirects require updating the profile.
+private final class DashboardSessionDelegate: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
 
 struct DynamicMetricItem: Identifiable, Equatable {
     var id: String { key }
@@ -96,18 +107,49 @@ class DashboardManager: ObservableObject {
         }
     }
     
-    @Published var isLoggedIn: Bool = UserDefaults.standard.bool(forKey: "DashboardIsLoggedIn") {
-        didSet {
-            UserDefaults.standard.set(isLoggedIn, forKey: "DashboardIsLoggedIn")
-        }
+    @Published private(set) var isLoggedIn = false
+    private var sessionGeneration = UUID()
+    private var manualCookie = ""
+    private var signedOut = false
+    private var scope: DashboardScope? {
+        DashboardScope(profileID: currentProfileId, baseURL: baseUrl)
     }
-    
-    @Published var authCookieOrToken: String = "" {
-        didSet {
-            KeychainHelper.save(key: "DashboardAuthCookie", value: authCookieOrToken)
+    var canConnectManually: Bool { scope?.keychainKey != nil }
+    private let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        return URLSession(configuration: configuration, delegate: DashboardSessionDelegate(), delegateQueue: nil)
+    }()
+
+    func connectManually(_ value: String) {
+        let secret = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let key = scope?.keychainKey, !secret.isEmpty,
+              !secret.contains("\r"), !secret.contains("\n") else { return }
+        guard KeychainHelper.save(key: key, value: secret) else {
+            errorMessage = loc("Could not save this connection in Keychain.", "Связка ключей не сохранила данные входа.")
+            return
         }
+        manualCookie = secret
+        signedOut = false
+        invalidateSession()
+        checkInitialSession()
     }
-    
+
+    private func invalidateSession() {
+        sessionGeneration = UUID()
+        isLoading = false
+        isLoggedIn = false
+        usersStats = DashboardUsersStats()
+        sourcesList = []
+        metricsList = []
+        statusChipsList = []
+        isOnline = false
+        lastUpdated = nil
+        errorMessage = nil
+    }
+
     // Dynamic parsed metrics & statuses (Works for ANY site!)
     @Published var metricsList: [DynamicMetricItem] = []
     @Published var statusChipsList: [DynamicStatusItem] = []
@@ -124,16 +166,8 @@ class DashboardManager: ObservableObject {
     private var refreshTimer: Timer?
     
     init() {
-        // Load or migrate auth token securely from/to Keychain
-        if let keychainToken = KeychainHelper.load(key: "DashboardAuthCookie"), !keychainToken.isEmpty {
-            self.authCookieOrToken = keychainToken
-            UserDefaults.standard.removeObject(forKey: "DashboardAuthCookie")
-        } else if let legacyToken = UserDefaults.standard.string(forKey: "DashboardAuthCookie"), !legacyToken.isEmpty {
-            KeychainHelper.save(key: "DashboardAuthCookie", value: legacyToken)
-            UserDefaults.standard.removeObject(forKey: "DashboardAuthCookie")
-            self.authCookieOrToken = legacyToken
-        }
-        
+        // The original unscoped entry had no reliable origin. Never read,
+        // migrate, delete or attach it; a manual connection must be renewed.
         loadProfiles()
         startTimer()
         checkInitialSession()
@@ -147,7 +181,7 @@ class DashboardManager: ObservableObject {
         } else {
             let defaultProfile = DashboardSiteProfile(
                 id: "default",
-                name: "Мой проект",
+                name: loc("My project", "Мой проект"),
                 baseUrl: baseUrl.isEmpty ? "https://example.com" : baseUrl,
                 loginPath: loginPath.isEmpty ? "/login" : loginPath,
                 statsApiPath: statsApiPath.isEmpty ? "/api/admin/stats" : statsApiPath
@@ -181,9 +215,12 @@ class DashboardManager: ObservableObject {
     }
     
     func applyProfile(_ p: DashboardSiteProfile) {
+        invalidateSession()
+        signedOut = false
         self.baseUrl = p.baseUrl
         self.loginPath = p.loginPath
         self.statsApiPath = p.statsApiPath
+        manualCookie = scope?.keychainKey.flatMap { KeychainHelper.load(key: $0) } ?? ""
     }
     
     func addNewProfile(name: String, baseUrl: String, loginPath: String = "/login", statsApiPath: String = "/api/admin/stats") {
@@ -203,6 +240,10 @@ class DashboardManager: ObservableObject {
     
     func removeProfile(id: String) {
         guard profiles.count > 1 else { return }
+        if let p = profiles.first(where: { $0.id == id }),
+           let key = DashboardScope(profileID: p.id, baseURL: p.baseUrl)?.keychainKey {
+            KeychainHelper.delete(key: key)
+        }
         profiles.removeAll { $0.id == id }
         saveProfiles()
         if let first = profiles.first {
@@ -219,160 +260,131 @@ class DashboardManager: ObservableObject {
         }
     }
     
-    func getNormalizedBaseUrl() -> String {
-        var clean = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-        if clean.isEmpty {
-            clean = "https://example.com"
-        }
-        if !clean.hasPrefix("http://") && !clean.hasPrefix("https://") {
-            if clean.contains("localhost") || clean.contains("127.0.0.1") {
-                clean = "http://" + clean
-            } else {
-                clean = "https://" + clean
-            }
-        }
-        if clean.hasSuffix("/") {
-            clean.removeLast()
-        }
-        return clean
-    }
-    
+    func getNormalizedBaseUrl() -> String { scope?.base.absoluteString ?? "" }
+
     func checkInitialSession() {
-        let domain = URL(string: getNormalizedBaseUrl())?.host ?? "example.com"
-        WebAuthManager.shared.checkHasSession(for: domain) { [weak self] hasSession in
+        guard scope != nil else { return }
+        Task { [weak self] in await self?.fetchStats() }
+    }
+
+    func startLoginFlow() {
+        guard let url = scope?.endpoint(loginPath), url.scheme?.lowercased() == "https" else {
+            errorMessage = loc("Sign-in requires an HTTPS URL.", "Для входа нужен адрес HTTPS.")
+            return
+        }
+        let generation = sessionGeneration
+        WebAuthManager.shared.presentLoginWindow(url: url) { [weak self] in
             Task { @MainActor [weak self] in
-                if hasSession {
-                    self?.isLoggedIn = true
-                    await self?.fetchStats()
+                guard let self, generation == self.sessionGeneration else { return }
+                // Verify the browser connection before retiring a previous
+                // manual login. Closing a login window is not proof of auth.
+                let previous = self.manualCookie
+                self.manualCookie = ""
+                self.signedOut = false
+                self.invalidateSession()
+                let verification = self.sessionGeneration
+                await self.fetchStats()
+                guard verification == self.sessionGeneration, !previous.isEmpty else { return }
+                if self.isOnline, let key = self.scope?.keychainKey {
+                    KeychainHelper.delete(key: key)
+                } else {
+                    self.manualCookie = previous
                 }
             }
         }
     }
-    
-    func startLoginFlow() {
-        let cleanBase = getNormalizedBaseUrl()
-        var cleanPath = loginPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cleanPath.hasPrefix("/") {
-            cleanPath = "/" + cleanPath
-        }
-        
-        guard let url = URL(string: cleanBase + cleanPath) else {
-            errorMessage = "Некорректный адрес входа: \(cleanBase + cleanPath)"
-            return
-        }
-        
-        WebAuthManager.shared.presentLoginWindow(url: url) { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.isLoggedIn = true
-                self?.errorMessage = nil
-                await self?.fetchStats()
-            }
-        }
-    }
-    
+
     func logout() {
-        let domain = URL(string: getNormalizedBaseUrl())?.host ?? "example.com"
-        WebAuthManager.shared.logout(domain: domain)
-        self.isLoggedIn = false
-        self.usersStats = DashboardUsersStats()
-        self.sourcesList = []
-        self.metricsList = []
-        self.statusChipsList = []
-        self.isOnline = false
-        self.lastUpdated = nil
-        self.errorMessage = nil
+        signedOut = true
+        if let key = scope?.keychainKey { KeychainHelper.delete(key: key) }
+        manualCookie = ""
+        if let host = scope?.base.host { WebAuthManager.shared.logout(domain: host) }
+        invalidateSession()
     }
-    
+
+    func refreshRequested() async {
+        signedOut = false
+        await fetchStats()
+    }
+
     func fetchStats() async {
-        isLoading = true
-        defer { isLoading = false }
-        
-        let cleanBase = getNormalizedBaseUrl()
-        var cleanPath = statsApiPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cleanPath.hasPrefix("/") {
-            cleanPath = "/" + cleanPath
-        }
-        
-        guard let url = URL(string: cleanBase + cleanPath) else {
-            errorMessage = "Некорректный адрес API"
+        guard !isLoading, !signedOut, let scope else { return }
+        guard let url = scope.endpoint(statsApiPath) else {
+            errorMessage = loc("Check the metrics path.", "Проверьте путь к метрикам.")
             isOnline = false
             return
         }
-        
-        // Retrieve cookies from WKWebsiteDataStore for this domain
-        let cookies = await withCheckedContinuation { continuation in
-            WKWebsiteDataStore.default().httpCookieStore.getAllCookies { allCookies in
-                let matching = allCookies.filter { c in
-                    if let host = url.host?.lowercased() {
-                        let clean = c.domain.hasPrefix(".") ? String(c.domain.dropFirst()) : c.domain
-                        return host.localizedCaseInsensitiveContains(clean) || clean.localizedCaseInsensitiveContains(host)
-                    }
-                    return false
-                }
-                continuation.resume(returning: matching)
-            }
-        }
-        
+        let generation = sessionGeneration
+        isLoading = true
+        defer { if generation == sessionGeneration { isLoading = false } }
+
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = 8
-        
-        // Format cookie header from WKWebsiteDataStore cookies + manual fallback
-        var cookieParts = cookies.map { "\($0.name)=\($0.value)" }
-        let cleanManual = authCookieOrToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cleanManual.isEmpty {
-            cookieParts.append(cleanManual)
-        }
-        if !cookieParts.isEmpty {
-            let cookieHeader = cookieParts.joined(separator: "; ")
-            request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
-        }
-        
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            if let http = response as? HTTPURLResponse {
-                if http.statusCode == 200 {
-                    // 1. Try standard dashboard stats decode
-                    if let decoded = try? JSONDecoder().decode(DashboardStatsResponse.self, from: data) {
-                        if let u = decoded.users {
-                            self.usersStats = u
-                        }
-                        if let s = decoded.sources {
-                            self.sourcesList = s
-                        }
+        request.httpShouldHandleCookies = false
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if scope.keychainKey != nil {
+            // Manual and browser sessions are alternatives, never merged.
+            if !manualCookie.isEmpty {
+                request.setValue(manualCookie, forHTTPHeaderField: "Cookie")
+            } else {
+                let cookies: [HTTPCookie] = await withCheckedContinuation { continuation in
+                    WKWebsiteDataStore.default().httpCookieStore.getAllCookies { all in
+                        continuation.resume(returning: all.filter {
+                            DashboardScope.accepts(domain: $0.domain, path: $0.path, expires: $0.expiresDate, for: url)
+                        })
                     }
-                    
-                    // 2. Run Universal Dynamic JSON Parser (Works for ANY site!)
-                    let (parsedMetrics, parsedStatuses) = parseJsonMetrics(from: data)
-                    if !parsedMetrics.isEmpty {
-                        self.metricsList = parsedMetrics
-                    }
-                    if !parsedStatuses.isEmpty {
-                        self.statusChipsList = parsedStatuses
-                    }
-                    
-                    self.isOnline = true
-                    self.isLoggedIn = true
-                    self.lastUpdated = Date()
-                    self.errorMessage = nil
-                    return
-                } else if http.statusCode == 401 || http.statusCode == 404 || http.statusCode == 403 {
-                    self.isLoggedIn = false
-                    self.isOnline = false
-                    self.errorMessage = "Требуется авторизация на сайте (HTTP \(http.statusCode))"
-                    return
-                } else {
-                    self.errorMessage = "HTTP ошибка сервера: \(http.statusCode)"
-                    self.isOnline = false
-                    return
+                }
+                guard generation == sessionGeneration else { return }
+                if !cookies.isEmpty {
+                    let fields = HTTPCookie.requestHeaderFields(with: cookies)
+                    request.setValue(fields["Cookie"], forHTTPHeaderField: "Cookie")
                 }
             }
+        }
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard generation == sessionGeneration, let http = response as? HTTPURLResponse else { return }
+            guard http.statusCode == 200 else {
+                isOnline = false
+                let code = http.statusCode
+                if code == 401 || code == 403 {
+                    isLoggedIn = false
+                    metricsList = []
+                    statusChipsList = []
+                    lastUpdated = nil
+                    errorMessage = loc("Sign in again (HTTP \(code)).", "Войдите снова (HTTP \(code)).")
+                } else {
+                    errorMessage = loc("Check the metrics endpoint (HTTP \(code)).", "Проверьте адрес метрик (HTTP \(code)).")
+                }
+                return
+            }
+            guard (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
+                isOnline = false
+                isLoggedIn = false
+                metricsList = []
+                statusChipsList = []
+                lastUpdated = nil
+                errorMessage = loc("Expected a JSON object. Check the path or sign in.", "Ожидается объект JSON. Проверьте путь или войдите.")
+                return
+            }
+            let decoded = try? JSONDecoder().decode(DashboardStatsResponse.self, from: data)
+            usersStats = decoded?.users ?? DashboardUsersStats()
+            sourcesList = decoded?.sources ?? []
+            let parsed = parseJsonMetrics(from: data)
+            metricsList = parsed.metrics
+            statusChipsList = parsed.statuses
+            isOnline = true
+            isLoggedIn = true
+            lastUpdated = Date()
+            errorMessage = nil
         } catch {
-            self.errorMessage = "Сервер недоступен: \(error.localizedDescription)"
-            self.isOnline = false
+            guard generation == sessionGeneration else { return }
+            errorMessage = loc("Service unavailable. Check the address and connection.", "Сервис недоступен. Проверьте адрес и подключение.")
+            isOnline = false
         }
     }
-    
+
     // MARK: - Universal Dynamic JSON Auto-Parser
     func parseJsonMetrics(from data: Data) -> (metrics: [DynamicMetricItem], statuses: [DynamicStatusItem]) {
         guard let jsonObject = try? JSONSerialization.jsonObject(with: data, options: []),
@@ -387,7 +399,10 @@ class DashboardManager: ObservableObject {
         func traverse(_ d: [String: Any], prefix: String = "", depth: Int = 0) {
             guard depth < 3 else { return }
             
-            for (key, val) in d {
+            for key in d.keys.sorted() {
+                guard let val = d[key] else { continue }
+                let normalized = key.lowercased().filter { $0.isLetter }
+                if ["cookie", "token", "secret", "password", "apikey", "authorization"].contains(where: { normalized.contains($0) }) { continue }
                 let fullKey = prefix.isEmpty ? key : "\(prefix).\(key)"
                 
                 if let num = val as? NSNumber {
@@ -414,11 +429,11 @@ class DashboardManager: ObservableObject {
                     }
                 } else if let subDict = val as? [String: Any] {
                     // Sub-object like "users": { "totalUsers": ... } or "metrics": { ... }
-                    traverse(subDict, prefix: "", depth: depth + 1)
+                    traverse(subDict, prefix: fullKey, depth: depth + 1)
                 } else if let array = val as? [[String: Any]] {
                     // Array of items (e.g. "sources", "services", "servers", "workers")
                     for (index, itemDict) in array.enumerated() {
-                        if let statusItem = parseStatusDict(itemDict, defaultId: "\(key)_\(index)") {
+                        if let statusItem = parseStatusDict(itemDict, defaultId: "\(fullKey)_\(index)") {
                             statuses.append(statusItem)
                         }
                     }
@@ -443,31 +458,39 @@ class DashboardManager: ObservableObject {
         let lower = key.lowercased()
         switch lower {
         case "totalusers", "total_users", "users_total", "userstotal":
-            return "ПОЛЬЗОВАТЕЛИ"
-        case "newusers7d", "new_users_7d", "newusers", "new_users":
-            return "НОВЫЕ (7Д)"
-        case "activeusers7d", "active_users_7d", "activeusers", "active_users":
-            return "АКТИВНЫЕ (7Д)"
-        case "analyses7d", "analyses_7d", "analyses", "requests_total":
-            return "АНАЛИЗЫ (7Д)"
+            return loc("Users", "Пользователи")
+        case "newusers", "new_users":
+            return loc("New users", "Новые пользователи")
+        case "newusers7d", "new_users_7d":
+            return loc("New · 7 days", "Новые · 7 дней")
+        case "activeusers", "active_users":
+            return loc("Active users", "Активные пользователи")
+        case "activeusers7d", "active_users_7d":
+            return loc("Active · 7 days", "Активные · 7 дней")
+        case "analyses":
+            return loc("Analyses", "Анализы")
+        case "requests_total":
+            return loc("Requests", "Запросы")
+        case "analyses7d", "analyses_7d":
+            return loc("Analyses · 7 days", "Анализы · 7 дней")
         case "markstotal", "marks_total", "ratings_total", "scores_total", "reviews":
-            return "ОЦЕНКИ"
+            return loc("Ratings", "Оценки")
         case "revenue", "total_revenue", "mrr", "income":
-            return "ВЫРУЧКА"
+            return loc("Revenue", "Выручка")
         case "orders", "orders_count", "total_orders":
-            return "ЗАКАЗЫ"
+            return loc("Orders", "Заказы")
         case "sales", "total_sales":
-            return "ПРОДАЖИ"
+            return loc("Sales", "Продажи")
         case "conversion", "conversion_rate":
-            return "КОНВЕРСИЯ"
+            return loc("Conversion", "Конверсия")
         case "latency", "ping":
-            return "ПИНГ"
+            return loc("Latency", "Пинг")
         case "cpu", "cpu_usage", "cpuload":
             return "CPU"
         case "memory", "ram", "ram_usage":
-            return "ПАМЯТЬ"
+            return loc("Memory", "Память")
         case "uptime":
-            return "АПТАЙМ"
+            return loc("Uptime", "Время работы")
         default:
             return formatCamelOrSnakeCase(key)
         }
@@ -532,7 +555,7 @@ class DashboardManager: ObservableObject {
     
     private func formatDynamicValue(_ num: NSNumber) -> String {
         if CFGetTypeID(num) == CFBooleanGetTypeID() {
-            return num.boolValue ? "ДА" : "НЕТ"
+            return num.boolValue ? loc("Yes", "Да") : loc("No", "Нет")
         }
         let d = num.doubleValue
         if d.rounded() == d {
@@ -557,23 +580,23 @@ class DashboardManager: ObservableObject {
         }
         guard let name = foundName else { return nil }
         
-        var statusText = "Работает"
-        var statusColor = Color.green
+        var statusText = loc("Unknown", "Нет статуса")
+        var statusColor = Color.secondary
         
         if let failStreak = dict["fail_streak"] as? Int {
             if failStreak >= 5 {
-                statusText = "Умер"
+                statusText = loc("Down", "Не работает")
                 statusColor = .red
             } else if failStreak >= 2 || (dict["calls"] as? Int == 0) {
-                statusText = "Сбоит"
+                statusText = loc("Degraded", "Сбоит")
                 statusColor = .orange
             } else {
-                statusText = "Работает"
+                statusText = loc("Online", "Работает")
                 statusColor = .green
             }
         } else if let statusStr = (dict["status"] ?? dict["state"] ?? dict["health"]) as? String {
             let low = statusStr.lowercased()
-            if low.contains("ok") || low.contains("online") || low.contains("up") || low.contains("health") || low.contains("pass") || low.contains("work") {
+            if ["ok", "online", "up", "healthy", "pass", "passing", "working", "active", "operational"].contains(low) {
                 statusText = statusStr.capitalized
                 statusColor = .green
             } else if low.contains("deg") || low.contains("warn") || low.contains("slow") || low.contains("retry") {
@@ -584,7 +607,7 @@ class DashboardManager: ObservableObject {
                 statusColor = .red
             }
         } else if let boolOk = (dict["is_ok"] ?? dict["ok"] ?? dict["healthy"] ?? dict["active"]) as? Bool {
-            statusText = boolOk ? "Работает" : "Сбой"
+            statusText = boolOk ? loc("Online", "Работает") : loc("Down", "Сбой")
             statusColor = boolOk ? .green : .red
         }
         

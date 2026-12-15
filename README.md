@@ -13,6 +13,8 @@ A compact workspace above your Mac desktop: hold files, prepare context for an A
 
 OCR and context assembly run locally. Provider integrations and explicit Quick AI requests use the selected provider. A filter can catch common secret patterns but cannot guarantee that every sensitive value is detected. Check what you are about to share.
 
+A Dashboard connection belongs to its specific profile and HTTPS origin. Reconnect older manual Dashboard sessions once; an old shared credential is not reused. Unauthenticated loopback dashboards can still use HTTP.
+
 ## Build and verify
 
 - macOS 14 or later, with Xcode Command Line Tools.
@@ -31,6 +33,8 @@ HyperNotch держит над рабочим столом то, за чем н�
 4. **Квоты AI**, **Дев**, **Веб** и **Дашборд** показывают лимиты от провайдера, оценку стоимости и закреплённые инструменты. Если провайдер не передал время сброса, HyperNotch его не угадывает. Оповещение о сбросе остаётся локальным и не создаёт событие в календаре.
 
 OCR и сборка контекста работают на Mac. Запросы Quick AI и данные внешних провайдеров идут в выбранный сервис. Фильтр распознаёт распространённые форматы ключей, но не заменяет проверку содержимого перед отправкой.
+
+Старую ручную сессию Dashboard нужно подключить заново: данные входа относятся только к её профилю и HTTPS-адресу. Локальный Dashboard без авторизации может работать по HTTP.
 
 **Сборка:** macOS 14+, Xcode Command Line Tools, `./package.sh`. Готовый бандл: `build/HyperNotch.app`.
 

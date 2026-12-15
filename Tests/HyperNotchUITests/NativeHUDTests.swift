@@ -74,6 +74,22 @@ final class NativeHUDTests: XCTestCase {
             XCTAssertEqual(state.selectedTab, tab)
             let name = tab.indexString + "-" + tab.rawValue.replacingOccurrences(of: " ", with: "-")
             try await capture(host, output, name)
+            if tab == .shelf {
+                await shelf.copyContext()
+                XCTAssertNotNil(shelf.lastContextSummary)
+                XCTAssertTrue(NSPasteboard.general.string(forType: .string)?.contains("HyperNotch fixture") == true)
+                try await capture(host, output, "13-shelf-context")
+                XCTAssertEqual(clipboard.history.count, 3, "Transient context leaked into clipboard history")
+            }
+            if tab == .clipboard {
+                try press("p", 35, in: panel, modifiers: [.command, .option])
+                XCTAssertTrue(clipboard.isPaused)
+                XCTAssertNotNil(clipboard.resumeAt)
+                try await capture(host, output, "14-clipboard-paused")
+                try press("P", 35, in: panel, modifiers: [.command, .shift])
+                XCTAssertFalse(clipboard.isPaused)
+                XCTAssertNil(clipboard.resumeAt)
+            }
         }
 
         try press("1", 18, in: panel)
@@ -114,16 +130,38 @@ final class NativeHUDTests: XCTestCase {
 
     @MainActor
     private func capture(_ view: NSView, _ output: URL, _ name: String) async throws {
-        try await Task.sleep(nanoseconds: 800_000_000)
-        view.layoutSubtreeIfNeeded()
-        view.displayIfNeeded()
-        let rect = view.bounds
-        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: rect))
-        view.cacheDisplay(in: rect, to: bitmap)
-        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        try png.write(to: output.appendingPathComponent(name + ".png"), options: .atomic)
-        XCTAssertGreaterThanOrEqual(bitmap.pixelsWide, Int(rect.width))
-        XCTAssertGreaterThanOrEqual(bitmap.pixelsHigh, Int(rect.height))
+        let state = NotchStateCoordinator.shared
+        let expected = state.isExpanded ? state.openSize : state.currentClosedSize
+        // First-time icon decoding can delay the very first animation on Intel.
+        // Check the actual rendered area, not just the published SwiftUI state.
+        for attempt in 0...10 {
+            try await Task.sleep(nanoseconds: attempt == 0 ? 800_000_000 : 250_000_000)
+            view.layoutSubtreeIfNeeded()
+            view.displayIfNeeded()
+            let rect = view.bounds
+            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: rect))
+            view.cacheDisplay(in: rect, to: bitmap)
+            let samples = sample(bitmap)
+            let scale = CGFloat(bitmap.pixelsWide * bitmap.pixelsHigh) / (rect.width * rect.height)
+            let expectedArea = expected.width * expected.height * scale / 25
+            let areaRatio = CGFloat(samples.opaque) / expectedArea
+            let settled = (0.92...1.08).contains(areaRatio)
+            let controls = !state.isExpanded || samples.bright > 20
+            if attempt < 10 && !(settled && controls) { continue }
+
+            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            try png.write(to: output.appendingPathComponent(name + ".png"), options: .atomic)
+            print("HUD \(name) \(bitmap.pixelsWide)×\(bitmap.pixelsHigh), opaque: \(samples.opaque), bright: \(samples.bright), retries: \(attempt)")
+            XCTAssertGreaterThanOrEqual(bitmap.pixelsWide, Int(rect.width))
+            XCTAssertGreaterThanOrEqual(bitmap.pixelsHigh, Int(rect.height))
+            XCTAssertTrue(settled, "\(name) did not settle at the expected size: \(areaRatio)")
+            XCTAssertTrue(controls, "\(name) rendered without visible controls")
+            return
+        }
+    }
+
+    @MainActor
+    private func sample(_ bitmap: NSBitmapImageRep) -> (opaque: Int, bright: Int) {
         var opaque = 0
         var bright = 0
         for x in stride(from: 0, to: bitmap.pixelsWide, by: 5) {
@@ -134,10 +172,6 @@ final class NativeHUDTests: XCTestCase {
                 if color.brightnessComponent > 0.45 { bright += 1 }
             }
         }
-        print("HUD \(name) \(bitmap.pixelsWide)×\(bitmap.pixelsHigh), opaque: \(opaque), bright: \(bright)")
-        XCTAssertGreaterThan(opaque, 50, "\(name) rendered as a transparent panel")
-        if !name.contains("-closed") {
-            XCTAssertGreaterThan(bright, 20, "\(name) rendered without visible controls")
-        }
+        return (opaque, bright)
     }
 }
