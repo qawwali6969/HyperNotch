@@ -37,6 +37,7 @@ enum AIPresetType: String, CaseIterable, Identifiable {
 }
 
 struct AIQuotaView: View {
+    @ObservedObject private var theme = ThemeManager.shared
     @ObservedObject var tracker = LLMTrackerManager.shared
     @ObservedObject var coordinator = NotchStateCoordinator.shared
     @ObservedObject var localization = LocalizationManager.shared
@@ -93,37 +94,45 @@ struct AIQuotaView: View {
     }
     
     private var emptyStateView: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "gauge.with.dots.needle.67percent")
-                .font(.system(size: 28, weight: .medium))
-                .foregroundStyle(V2Colors.ice1)
-                .frame(width: 52, height: 52)
-                .background(V2Colors.ice.opacity(0.08), in: .circle)
-            
-            Text(loc("No AI providers connected", "Нет подключенных нейросетей"))
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-            
-            Text(loc("Connect Gemini, Claude, Codex, Grok, Z.ai or custom proxy endpoints", "Подключите Gemini, Claude, Codex, Grok, Z.ai или кастомный провайдер (Jev, прокси)"))
-                .font(.system(size: 11.5, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-            
-            VibeInteractiveHoverButton(
-                text: loc("Add AI Provider", "Добавить нейросеть"),
-                leadingIcon: "plus",
-                icon: "arrow.right",
-                fontSize: 10,
-                horizontalPadding: 12,
-                verticalPadding: 5,
-                minHeight: 26
-            ) {
-                withAnimation(.spring) {
-                    isManaging = true
-                }
+        HStack(spacing: 22) {
+            if theme.currentTheme.illustrated {
+                SkinIllustration(width: 210, height: 105)
             }
-            .padding(.top, 4)
+            VStack(spacing: 8) {
+                if !theme.currentTheme.illustrated {
+                    Image(systemName: "gauge.with.dots.needle.67percent")
+                        .font(.system(size: 28, weight: .medium))
+                        .foregroundStyle(V2Colors.ice1)
+                        .frame(width: 52, height: 52)
+                        .background(V2Colors.ice.opacity(0.08), in: .circle)
+
+                }
+                Text(loc("No AI providers connected", "Нет подключенных нейросетей"))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+
+                Text(loc("Connect Gemini, Claude, Codex, Grok, Z.ai or custom proxy endpoints", "Подключите Gemini, Claude, Codex, Grok, Z.ai или кастомный провайдер (Jev, прокси)"))
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+
+                VibeInteractiveHoverButton(
+                    text: loc("Add AI Provider", "Добавить нейросеть"),
+                    leadingIcon: "plus",
+                    icon: "arrow.right",
+                    fontSize: 10,
+                    horizontalPadding: 12,
+                    verticalPadding: 5,
+                    minHeight: 26
+                ) {
+                    withAnimation(.spring) {
+                        isManaging = true
+                    }
+                }
+                .padding(.top, 4)
+            }
+            .frame(maxWidth: theme.currentTheme.illustrated ? 460 : .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.bottom, 8)

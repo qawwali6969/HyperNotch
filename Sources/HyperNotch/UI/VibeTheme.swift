@@ -11,12 +11,15 @@ private struct OrbitalSurfaceModifier: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        let orbital = theme.currentTheme == .engineeringV2
+        let orbital = theme.currentTheme != .classicV1
         let top = orbital ? V2Colors.ink2 : Color(white: 0.14)
         let bottom = orbital ? V2Colors.ink : Color(white: 0.09)
         let accent = orbital ? V2Colors.ice : Color.white
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let border = contrast == .increased ? Color.white.opacity(0.6) : Color.white.opacity(isField ? 0.20 : 0.11)
+        let skin = theme.currentTheme
+        let shape = RoundedRectangle(cornerRadius: skin.radius(radius), style: .continuous)
+        let normal = skin.illustrated ? skin.palette.line.opacity(skin == .acid || skin == .matrix ? 0.29 : 0.60)
+                                      : Color.white.opacity(isField ? 0.20 : 0.11)
+        let border = contrast == .increased ? Color.white.opacity(0.65) : normal
         return content
             .background {
                 shape.fill(LinearGradient(
@@ -26,7 +29,8 @@ private struct OrbitalSurfaceModifier: ViewModifier {
                 if highlighted { shape.fill(accent.opacity(0.06)) }
             }
             .overlay {
-                shape.strokeBorder(highlighted ? accent.opacity(0.62) : border)
+                if skin.illustrated && !isField { SkinRegistration(theme: skin) }
+                shape.strokeBorder(highlighted ? accent.opacity(0.85) : border)
                     .allowsHitTesting(false)
             }
     }
@@ -78,8 +82,19 @@ struct V2ModuleHeader<TrailingContent: View>: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(tab.localizedTitle)
-                .font(.system(size: 15, weight: .semibold))
+            let skin = theme.currentTheme
+            if skin.illustrated {
+                Text(skin == .acid ? "/\(tab.indexString)" : tab.indexString)
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(skin == .acid ? V2Colors.void : skin.palette.accent)
+                    .padding(.horizontal, 5)
+                    .frame(height: 18)
+                    .background(skin == .acid ? skin.palette.accent : skin.palette.line.opacity(0.22),
+                                in: RoundedRectangle(cornerRadius: skin.radius(5)))
+                    .accessibilityHidden(true)
+            }
+            Text(skin.illustrated ? tab.localizedTitle.uppercased() : tab.localizedTitle)
+                .font(skin.heading(15))
                 .foregroundStyle(V2Colors.milk)
                 .accessibilityAddTraits(.isHeader)
                 .fixedSize()
@@ -116,7 +131,7 @@ struct V2GlassButton: View {
     @Environment(\.isEnabled) private var enabled
     @ObservedObject private var theme = ThemeManager.shared
     @State private var hovered = false
-    private var accent: Color { theme.currentTheme == .engineeringV2 ? V2Colors.ice1 : .white }
+    private var accent: Color { theme.currentTheme != .classicV1 ? V2Colors.ice1 : .white }
 
     var body: some View {
         Button(action: action) {
@@ -133,12 +148,14 @@ struct V2GlassButton: View {
             .frame(minHeight: 25)
             .foregroundStyle(isKey ? V2Colors.void : (hovered ? .white : V2Colors.milk))
             .background {
-                let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+                let skin = theme.currentTheme
+                let shape = RoundedRectangle(cornerRadius: skin.radius(8), style: .continuous)
                 if isKey {
                     shape.fill(hovered ? .white : accent)
                 } else {
-                    shape.fill(Color.white.opacity(hovered ? 0.14 : 0.065))
-                    shape.strokeBorder(Color.white.opacity(hovered ? 0.26 : 0.13))
+                    let line = skin.illustrated ? skin.palette.line : Color.white
+                    shape.fill(line.opacity(hovered ? 0.16 : 0.065))
+                    shape.strokeBorder(line.opacity(skin.illustrated ? 0.44 : (hovered ? 0.26 : 0.13)))
                 }
             }
             .contentShape(.rect)
@@ -168,7 +185,7 @@ struct V2Chip: View {
 
     private var foreground: Color {
         switch style {
-        case .ice: return theme.currentTheme == .engineeringV2 ? V2Colors.ice1 : .white
+        case .ice: return theme.currentTheme != .classicV1 ? V2Colors.ice1 : .white
         case .warn: return V2Colors.amber
         case .crit: return V2Colors.red
         case .dim: return V2Colors.dim
@@ -183,7 +200,7 @@ struct V2Chip: View {
         .foregroundStyle(foreground)
         .padding(.horizontal, 7)
         .frame(height: 20)
-        .background(foreground.opacity(0.11), in: .capsule)
+        .background(foreground.opacity(0.11), in: RoundedRectangle(cornerRadius: theme.currentTheme.radius(10)))
         .help(text)
     }
 }
@@ -201,21 +218,42 @@ struct V2Gauge: View {
         self.isCritical = isCritical
     }
 
+    // Reserve empty/full states for exact endpoints, not the nearest segment.
+    nonisolated static func litCount(_ progress: Double, steps: Int) -> Int {
+        guard steps >= 2, progress.isFinite, progress > 0 else { return 0 }
+        if progress >= 1 { return steps }
+        return min(steps - 1, max(1, Int((progress * Double(steps)).rounded())))
+    }
+
     private var color: Color {
         if isCritical { return V2Colors.red }
         if isWarning { return V2Colors.amber }
-        return theme.currentTheme == .engineeringV2 ? V2Colors.ice : .white
+        return theme.currentTheme != .classicV1 ? V2Colors.ice : .white
     }
 
     var body: some View {
         GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.12))
-                Capsule().fill(color).frame(width: geo.size.width * CGFloat(progress))
-                HStack(spacing: 0) {
-                    ForEach(0..<10, id: \.self) { tick in
-                        Spacer(minLength: 0)
-                        if tick < 9 { Rectangle().fill(V2Colors.ink).frame(width: 1.5) }
+            if theme.currentTheme.illustrated {
+                let dotted = theme.currentTheme == .matrix
+                let steps = theme.currentTheme == .acid ? 20 : 32
+                let displayed = Self.litCount(progress, steps: steps)
+                HStack(spacing: 2) {
+                    ForEach(0..<steps, id: \.self) { index in
+                        let lit = index < displayed
+                        RoundedRectangle(cornerRadius: dotted ? 4 : 0)
+                            .fill(lit ? color : Color.white.opacity(0.16))
+                            .frame(height: dotted ? 5 : 6)
+                    }
+                }
+            } else {
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.12))
+                    Capsule().fill(color).frame(width: geo.size.width * CGFloat(progress))
+                    HStack(spacing: 0) {
+                        ForEach(0..<10, id: \.self) { tick in
+                            Spacer(minLength: 0)
+                            if tick < 9 { Rectangle().fill(V2Colors.ink).frame(width: 1.5) }
+                        }
                     }
                 }
             }

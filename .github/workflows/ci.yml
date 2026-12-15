@@ -57,6 +57,13 @@ jobs:
           test -s "$HYPERNOTCH_SNAPSHOTS/01-Shelf.png"
           test -s "$HYPERNOTCH_SNAPSHOTS/02-Buffer.png"
           test -s "$HYPERNOTCH_SNAPSHOTS/08-Settings.png"
+          test -s "$HYPERNOTCH_SNAPSHOTS/skin-gallery.png"
+          for skin in redline blueprint acid matrix; do
+            test -s "$HYPERNOTCH_SNAPSHOTS/skin-$skin-files.png"
+            test -s "$HYPERNOTCH_SNAPSHOTS/skin-$skin-empty.png"
+          done
+          HYPERNOTCH_CHECK_RESTORE=1 swift test --skip-build --filter NativeHUDTests.testNativePanel
+          test -s "$HYPERNOTCH_SNAPSHOTS/skin-matrix-restored.png"
           git rev-parse HEAD > "$HYPERNOTCH_SNAPSHOTS/tested-commit.txt"
           echo "${{ github.event.pull_request.head.sha || github.sha }}" > "$HYPERNOTCH_SNAPSHOTS/source-commit.txt"
 

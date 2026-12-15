@@ -3,6 +3,7 @@ import AppKit
 
 @MainActor
 struct ScreenshotsView: View {
+    @ObservedObject private var theme = ThemeManager.shared
     @ObservedObject private var ocr = ScreenOCRManager.shared
     @ObservedObject var manager = ScreenshotManager.shared
     @ObservedObject var localization = LocalizationManager.shared
@@ -53,35 +54,45 @@ struct ScreenshotsView: View {
     }
     
     private var emptyStateView: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "camera.viewfinder")
-                .font(.system(size: 28))
-                .foregroundStyle(V2Colors.ice.opacity(0.5))
-                .shadow(color: V2Colors.ice.opacity(0.2), radius: 6)
-            
-            Text(loc("Screenshots will appear here automatically", "Снимки экрана появятся здесь автоматически"))
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(V2Colors.milk)
-            
-            Text(loc("Take screenshots via ⌘⇧4 or the button above • Drag directly into chats", "Делайте скриншоты через ⌘⇧4 или кнопку выше • Перетаскивайте прямо в чаты"))
-                .font(.system(size: 12))
-                .foregroundStyle(V2Colors.faint)
-            
-            V2GlassButton(
-                title: loc("Capture screen area", "Сделать снимок области"),
-                icon: "crop",
-                isKey: true
-            ) {
-                manager.captureArea()
+        HStack(spacing: 22) {
+            if theme.currentTheme.illustrated {
+                SkinIllustration(width: 210, height: 105)
             }
-            .padding(.top, 4)
+            VStack(spacing: 8) {
+                if !theme.currentTheme.illustrated {
+                    Image(systemName: "camera.viewfinder")
+                        .font(.system(size: 28))
+                        .foregroundStyle(V2Colors.ice.opacity(0.5))
+                        .shadow(color: V2Colors.ice.opacity(0.2), radius: 6)
+
+                }
+                Text(loc("Screenshots will appear here automatically", "Снимки экрана появятся здесь автоматически"))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(V2Colors.milk)
+
+                Text(loc("Take screenshots via ⌘⇧4 or the button above • Drag directly into chats", "Делайте скриншоты через ⌘⇧4 или кнопку выше • Перетаскивайте прямо в чаты"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(V2Colors.faint)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                V2GlassButton(
+                    title: loc("Capture screen area", "Сделать снимок области"),
+                    icon: "crop",
+                    isKey: true
+                ) {
+                    manager.captureArea()
+                }
+                .padding(.top, 4)
+            }
+            .frame(maxWidth: theme.currentTheme.illustrated ? 460 : .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
-            RoundedRectangle(cornerRadius: 13)
+            RoundedRectangle(cornerRadius: theme.currentTheme.radius(13))
                 .strokeBorder(Color.white.opacity(0.12), style: StrokeStyle(lineWidth: 1.5, dash: [6]))
                 .background(
-                    RoundedRectangle(cornerRadius: 13)
+                    RoundedRectangle(cornerRadius: theme.currentTheme.radius(13))
                         .fill(Color.white.opacity(0.02))
                 )
         )

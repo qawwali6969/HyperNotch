@@ -1,6 +1,6 @@
 # HyperNotch
 
-Source version: **1.7.0 (build 17)**. Published downloads are versioned separately.
+Source version: **1.8.0 (build 18)**. Published downloads are versioned separately.
 
 A compact workspace above your Mac desktop: hold files, prepare context for an AI assistant, find recent snippets, run offline OCR, and see your AI limits at a glance.
 
@@ -16,6 +16,17 @@ A compact workspace above your Mac desktop: hold files, prepare context for an A
 OCR and context assembly run locally. Provider integrations and explicit Quick AI requests use the selected provider. A filter can catch common secret patterns but cannot guarantee that every sensitive value is detected. Check what you are about to share.
 
 Manual Dashboard credentials belong to one profile and HTTPS origin. Reconnect older manual Dashboard sessions once; an old shared credential is not reused. Unauthenticated loopback dashboards can still use HTTP.
+
+## Appearance
+
+Open **Settings → Appearance** to switch between **Orbital** (default), **Monochrome**, and four new styles:
+
+- **Redline**: a black-and-vermilion pixel terminal with warm phosphor accents.
+- **Blueprint**: an ice-blue optical console with circuit traces and a scanning iris.
+- **Acid**: sharp grids, acid-green highlights, and wireframe geometry.
+- **Matrix**: charcoal surfaces with warm white dot-matrix graphics and small orange indicators.
+
+The selection stays on your Mac. Switching appearance does not change files, shortcuts, or provider settings. Decorative motion follows macOS **System Settings → Accessibility → Display → Reduce Motion**; the same controls remain available in the static version. See [skin design notes](docs/skin-design.md).
 
 ## Build and verify
 
@@ -37,6 +48,8 @@ HyperNotch держит над рабочим столом то, за чем н�
 OCR и сборка контекста работают на Mac. Запросы Quick AI и данные внешних провайдеров идут в выбранный сервис. Фильтр распознаёт распространённые форматы ключей, но не заменяет проверку содержимого перед отправкой.
 
 Старую ручную сессию Dashboard нужно подключить заново: данные входа относятся только к её профилю и HTTPS-адресу. Локальный Dashboard без авторизации может работать по HTTP.
+
+**Темы:** в **Настройки → Оформление** можно выбрать Orbital, монохромный режим, красный пиксельный Redline, синий сканер Blueprint, кислотный Acid или точечный Matrix. Выбор сохраняется на Mac; файлы, команды и подключения не меняются. При включённом в macOS уменьшении движения декоративная анимация уступает место статичному рисунку.
 
 **Сборка:** macOS 14+, Xcode Command Line Tools, `./package.sh`. Готовый бандл: `build/HyperNotch.app`.
 

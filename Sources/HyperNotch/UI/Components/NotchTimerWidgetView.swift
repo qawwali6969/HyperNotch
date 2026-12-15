@@ -31,7 +31,7 @@ struct CompactTimerHUDView: View {
     var body: some View {
         HStack(spacing: 5) {
             if timer.isRunning {
-                let activeColor = theme.currentTheme == .engineeringV2 ? V2Colors.lime : Color.white
+                let activeColor = theme.currentTheme != .classicV1 ? V2Colors.lime : Color.white
                 let accent = timer.isPaused ? V2Colors.amber : activeColor
                 OrbitProgress(timer: timer, color: accent)
                 Text(timer.timeString)
@@ -59,7 +59,7 @@ struct CompactTimerHUDView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "timer")
-                            .foregroundStyle(theme.currentTheme == .engineeringV2 ? V2Colors.lime : .white)
+                            .foregroundStyle(theme.currentTheme != .classicV1 ? V2Colors.lime : .white)
                         Text(loc("Focus", "Фокус"))
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
                     }

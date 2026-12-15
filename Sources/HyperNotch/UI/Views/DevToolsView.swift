@@ -10,7 +10,7 @@ struct DevToolsView: View {
     @FocusState private var isEditing: Bool
 
     private var active: Int { dev.activePorts.filter(\.isOpen).count }
-    private var accent: Color { theme.currentTheme == .engineeringV2 ? V2Colors.ice1 : .white }
+    private var accent: Color { theme.currentTheme != .classicV1 ? V2Colors.ice1 : .white }
 
     var body: some View {
         VStack(spacing: 8) {

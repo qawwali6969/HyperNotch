@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import HyperNotch
 
@@ -39,6 +40,15 @@ final class NativeHUDTests: XCTestCase {
         XCTAssertLessThanOrEqual(state.openSize.height, host.bounds.height)
         XCTAssertNil(host.hitTest(NSPoint(x: 1, y: 1)))
         XCTAssertNotNil(host.hitTest(NSPoint(x: host.bounds.midX, y: host.bounds.maxY - 10)))
+
+        // The CI second pass is a new XCTest process with a new ThemeManager.
+        // No theme setter or launch override is used on this path.
+        if env["HYPERNOTCH_CHECK_RESTORE"] == "1" {
+            XCTAssertEqual(ThemeManager.shared.currentTheme, .matrix)
+            state.open(tab: .shelf)
+            try await capture(host, output, "skin-matrix-restored")
+            return
+        }
 
         LocalizationManager.shared.currentLanguage = .russian
         ThemeManager.shared.currentTheme = .engineeringV2
@@ -114,6 +124,120 @@ final class NativeHUDTests: XCTestCase {
         try press("\u{1B}", 53, in: panel, modifiers: [])
         XCTAssertFalse(state.isExpanded)
         try await capture(host, output, "12-closed-with-files")
+
+        LocalizationManager.shared.currentLanguage = .russian
+        state.open(tab: .shelf)
+        try await exerciseSkins(in: panel, host: host, output: output)
+        try await verifyMotion(output: output)
+    }
+
+    @MainActor
+    private func exerciseSkins(in panel: NotchWindow, host: NSView, output: URL) async throws {
+        let state = NotchStateCoordinator.shared
+        let shelf = ShelfManager.shared
+        let files = shelf.items.reversed().map(\.url)
+        XCTAssertEqual(files.count, 4)
+        XCTAssertEqual(Set(AppTheme.allCases.map(\.rawValue)),
+                       ["engineering_v2", "classic_v1", "redline", "blueprint", "acid", "matrix"])
+        for skin in [AppTheme.redline, .blueprint, .acid, .matrix] {
+            try press(",", 43, in: panel)
+            XCTAssertEqual(state.selectedTab, .settings)
+            try await activate("settings.appearance", in: host)
+            try await activate("settings.theme." + skin.rawValue, in: host)
+            for _ in 0..<20 where ThemeManager.shared.currentTheme != skin {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertEqual(ThemeManager.shared.currentTheme, skin)
+            XCTAssertEqual(UserDefaults.standard.string(forKey: "hypernotch_selected_theme"), skin.rawValue)
+            if skin == .redline { try await capture(host, output, "skin-gallery") }
+
+            try press("1", 18, in: panel)
+            XCTAssertEqual(state.selectedTab, .shelf)
+            XCTAssertEqual(shelf.items.count, files.count)
+            try await capture(host, output, "skin-\(skin.rawValue)-files")
+            shelf.clearAll()
+            try await capture(host, output, "skin-\(skin.rawValue)-empty")
+            XCTAssertTrue(shelf.items.isEmpty)
+            try press("k", 40, in: panel)
+            XCTAssertTrue(state.isPalettePresented)
+            try press("k", 40, in: panel)
+            XCTAssertFalse(state.isPalettePresented)
+            XCTAssertEqual(ThemeManager.shared.currentTheme, skin)
+            for file in files { shelf.addFile(url: file) }
+        }
+    }
+
+    /// Walk only the current process's native SwiftUI accessibility tree, without
+    /// external UI scripting, screen recording, or global Accessibility consent.
+    @MainActor
+    private func activate(_ identifier: String, in host: NSView) async throws {
+        var identifiers = Set<String>()
+        for _ in 0..<20 {
+            try await Task.sleep(for: .milliseconds(100))
+            host.layoutSubtreeIfNeeded()
+            var pending: [Any] = [host]
+            var seen = Set<ObjectIdentifier>()
+            while let next = pending.popLast(), seen.count < 512 {
+                guard let element = next as? NSAccessibilityProtocol,
+                      seen.insert(ObjectIdentifier(element)).inserted else { continue }
+                if let id = element.accessibilityIdentifier() {
+                    identifiers.insert(id)
+                    if id == identifier && element.accessibilityPerformPress() {
+                        print("HUD pressed \(identifier)")
+                        return
+                    }
+                }
+                pending.append(contentsOf: element.accessibilityChildren() ?? [])
+            }
+        }
+        let reason = "Unable to press \(identifier); visible AX IDs: \(identifiers.sorted())"
+        print(reason)
+        throw NSError(domain: "NativeHUDTests.AX", code: 1, userInfo: [NSLocalizedDescriptionKey: reason])
+    }
+
+    /// Drive the same Canvas used by the live eye, not a wall-clock timer. This
+    /// checks rendered animation states, not refresh rate or macOS preferences.
+    @MainActor
+    private func verifyMotion(output: URL) async throws {
+        let rect = NSRect(x: 0, y: 0, width: 320, height: 180)
+        let panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.orderOut(nil) }
+        let eye = HyperSkinArtwork(theme: .blueprint, variant: .preview, active: true)
+        for reduced in [false, true] {
+            let mode = reduced ? "reduced" : "animated"
+            var frames = [[Int]]()
+            for milliseconds in [0, 600] {
+                let content = eye.frameAt(Double(milliseconds) / 1000, reduceMotion: reduced)
+                    .frame(width: rect.width, height: rect.height)
+                    .background(AppTheme.blueprint.palette.background)
+                let host = NSHostingView(rootView: content)
+                panel.contentView = host
+                panel.orderFrontRegardless()
+                try await Task.sleep(for: .milliseconds(300))
+                host.layoutSubtreeIfNeeded()
+                host.displayIfNeeded()
+                let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
+                host.cacheDisplay(in: rect, to: bitmap)
+                let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                try png.write(to: output.appendingPathComponent("eye-\(mode)-\(milliseconds).png"), options: .atomic)
+                XCTAssertGreaterThan(sample(bitmap).bright, 20, "Blank \(mode) Canvas")
+                var pixels = [Int]()
+                for y in stride(from: 0, to: bitmap.pixelsHigh, by: 3) {
+                    for x in stride(from: 0, to: bitmap.pixelsWide, by: 3) {
+                        let color = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                        pixels.append(Int(color.brightnessComponent * 255))
+                    }
+                }
+                frames.append(pixels)
+            }
+            XCTAssertEqual(frames[0].count, frames[1].count)
+            let changed = zip(frames[0], frames[1]).filter { abs($0.0 - $0.1) > 12 }.count
+            print("Blueprint \(mode) 0 → 600 ms: \(changed)/\(frames[0].count) changed samples")
+            if reduced { XCTAssertEqual(changed, 0) }
+            else { XCTAssertGreaterThan(changed, 20) }
+        }
     }
 
     @MainActor
