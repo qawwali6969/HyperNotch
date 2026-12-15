@@ -14,10 +14,10 @@ struct SkinRegistration: View {
         return SkinSurface { context, size in
             let w = size.width, h = size.height
             guard w > 24, h > 16 else { return }
-            func block(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, _ ink: Color) {
+            @MainActor func block(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, _ ink: Color) {
                 context.fill(Path(CGRect(x: x, y: y, width: width, height: height)), with: .color(ink))
             }
-            func dot(_ x: CGFloat, _ y: CGFloat, _ ink: Color) {
+            @MainActor func dot(_ x: CGFloat, _ y: CGFloat, _ ink: Color) {
                 context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.55, height: 1.55)), with: .color(ink))
             }
             switch theme {
