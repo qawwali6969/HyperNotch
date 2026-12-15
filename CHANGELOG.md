@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0 (build 18) - Four skins
+
+- Added Redline, Blueprint, Acid, and Matrix as optional native HUD appearances alongside Orbital and Monochrome.
+- Each skin has its own artwork, interface treatment and motion; macOS Reduce Motion keeps the effects static without changing the controls.
+- Added native checks for the appearance chooser and skin switching. This entry describes source changes, not publication of an installer.
+
 ## 1.7.0 (build 17) - Orbital
 
 - Reworked the compact notch and expanded HUD. Added keyboard tab navigation and a searchable command palette. Existing Classic theme selection is preserved.

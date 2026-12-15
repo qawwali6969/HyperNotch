@@ -136,10 +136,11 @@ struct MainNotchView: View {
     @Namespace private var tabAnimation
 
     private var orbital: Bool { theme.currentTheme == .engineeringV2 }
-    private var accent: Color { orbital ? V2Colors.ice1 : .white }
+    private var skin: AppTheme { theme.currentTheme }
+    private var accent: Color { skin.palette.accent }
     private var expanded: Bool { coordinator.isExpanded }
     private var shape: UnevenRoundedRectangle {
-        let radius: CGFloat = expanded ? 24 : 13
+        let radius: CGFloat = expanded ? max(6, skin.radius(24)) : 13
         return UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous)
     }
 
@@ -170,6 +171,17 @@ struct MainNotchView: View {
             Color.black
             if expanded && orbital {
                 OrbitalSurface()
+            } else if expanded && skin.illustrated {
+                ZStack {
+                    skin.palette.background
+                    HyperSkinArtwork(theme: skin, variant: .panel,
+                                     active: !reduceMotion && !coordinator.isPalettePresented)
+                }
+                .frame(width: 800, height: 308)
+                .clipped()
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
         .clipShape(shape)
@@ -222,11 +234,20 @@ struct MainNotchView: View {
         let side = max(0, (coordinator.openSize.width - span) / 2 - 21)
         return HStack(spacing: 0) {
             HStack(spacing: 10) {
-                OrbitalMark(tint: accent)
-                if side >= 230 {
-                    Text("HyperNotch")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
+                if skin.illustrated {
+                    HyperSkinArtwork(theme: skin, variant: .compact, active: false)
+                        .frame(width: 46, height: 24).clipped()
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                    if side >= 296 || (!timer.isRunning && side >= 248) {
+                        SkinWordmark(theme: skin)
+                    }
+                } else {
+                    OrbitalMark(tint: accent)
+                    if side >= 230 {
+                        Text("HyperNotch")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
                 }
                 Spacer(minLength: 0)
                 CompactTimerHUDView()
@@ -249,7 +270,8 @@ struct MainNotchView: View {
                     .padding(.horizontal, 8)
                     .frame(height: 24)
                     .foregroundStyle(coordinator.isPalettePresented ? .black : accent)
-                    .background(coordinator.isPalettePresented ? accent : Color.white.opacity(0.10), in: .capsule)
+                    .background(coordinator.isPalettePresented ? accent : accent.opacity(0.10),
+                                in: RoundedRectangle(cornerRadius: skin.radius(12)))
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -286,7 +308,10 @@ struct MainNotchView: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 48)
-        .background(Color.white.opacity(orbital ? 0.022 : 0.06))
+        .background(skin.illustrated ? skin.palette.lower.opacity(0.86) : Color.white.opacity(orbital ? 0.022 : 0.06))
+        .overlay {
+            if skin.illustrated { SkinRegistration(theme: skin, isRail: true) }
+        }
         .overlay(alignment: .bottom) { Rectangle().fill(V2Colors.edge).frame(height: 1) }
         .padding(.bottom, 10)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: coordinator.selectedTab)
@@ -302,7 +327,7 @@ struct MainNotchView: View {
                             Image(systemName: "tray.fill")
                             Text(shelf.items.count > 99 ? "99+" : String(shelf.items.count))
                         } else if timer.isRunning {
-                            OrbitProgress(timer: timer, color: orbital ? V2Colors.lime : .white)
+                            OrbitProgress(timer: timer, color: skin.palette.positive)
                         } else {
                             Image(systemName: "music.note")
                         }
@@ -314,7 +339,7 @@ struct MainNotchView: View {
                     Group {
                         if timer.isRunning {
                             Text(timer.timeString)
-                                .foregroundStyle(timer.isPaused ? V2Colors.amber : (orbital ? V2Colors.lime : .white))
+                                .foregroundStyle(timer.isPaused ? V2Colors.amber : (skin.palette.positive))
                         } else if media.isPlaying {
                             LiveWaveformView(isPlaying: true, barColor: accent, maxHeight: 13)
                         } else {
@@ -344,7 +369,24 @@ struct NotchRailTabButton: View {
     let action: () -> Void
     @ObservedObject private var theme = ThemeManager.shared
     @State private var hovering = false
-    private var accent: Color { theme.currentTheme == .engineeringV2 ? V2Colors.ice1 : .white }
+    private var skin: AppTheme { theme.currentTheme }
+    private var accent: Color { skin.palette.accent }
+    private var selectedInk: Color {
+        switch skin {
+        case .acid: return V2Colors.void
+        case .redline: return V2Colors.milk
+        default: return accent
+        }
+    }
+    private var selectedFill: Color {
+        switch skin {
+        case .redline: return Color(hex: "89122B")
+        case .acid: return accent
+        case .matrix: return skin.palette.line.opacity(0.18)
+        case .blueprint: return skin.palette.signal.opacity(0.19)
+        default: return accent.opacity(0.13)
+        }
+    }
 
     // Give the longest labels their intrinsic space before distributing the
     // remaining rail width. At higher text sizes fall back to a single symbol.
@@ -373,18 +415,18 @@ struct NotchRailTabButton: View {
             }
             .padding(.horizontal, 3)
             .frame(minWidth: minimumColumnWidth, maxWidth: .infinity, minHeight: 32)
-            .foregroundStyle(isSelected ? accent : (hovering ? Color.white : V2Colors.dim))
+            .foregroundStyle(isSelected ? selectedInk : (hovering ? Color.white : V2Colors.dim))
             .background {
                 if isSelected {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(accent.opacity(0.13))
+                    RoundedRectangle(cornerRadius: skin.radius(9), style: .continuous)
+                        .fill(selectedFill)
                         .overlay {
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .strokeBorder(accent.opacity(0.3))
+                            RoundedRectangle(cornerRadius: skin.radius(9), style: .continuous)
+                                .strokeBorder(skin.illustrated ? skin.palette.line : accent.opacity(0.3))
                         }
                         .matchedGeometryEffect(id: "activeTab", in: namespace)
                 } else if hovering {
-                    RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.07))
+                    RoundedRectangle(cornerRadius: skin.radius(9)).fill(Color.white.opacity(0.07))
                 }
             }
             .contentShape(.rect)

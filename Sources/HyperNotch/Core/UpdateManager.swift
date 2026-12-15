@@ -21,8 +21,8 @@ final class UpdateManager: ObservableObject {
 
     var currentVersion: String {
         // SwiftPM development and XCTest can inherit host-tool metadata.
-        guard Bundle.main.bundleIdentifier == "dev.hypernotch.app" else { return "1.7.0" }
-        return Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.7.0"
+        guard Bundle.main.bundleIdentifier == "dev.hypernotch.app" else { return "1.8.0" }
+        return Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.8.0"
     }
 
     func checkForUpdates(silent: Bool = false) async {

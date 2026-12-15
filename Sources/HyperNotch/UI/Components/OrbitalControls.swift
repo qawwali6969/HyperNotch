@@ -42,7 +42,7 @@ struct OrbitalIconButton: View {
     var action: () -> Void
     @State private var hovered = false
     @ObservedObject private var theme = ThemeManager.shared
-    private var accent: Color { theme.currentTheme == .engineeringV2 ? V2Colors.ice1 : .white }
+    private var accent: Color { theme.currentTheme != .classicV1 ? V2Colors.ice1 : .white }
 
     var body: some View {
         Button(action: action) {
@@ -52,7 +52,7 @@ struct OrbitalIconButton: View {
                 .frame(width: size, height: size)
                 .background(
                     selected ? accent.opacity(0.16) : Color.white.opacity(hovered ? 0.14 : 0.05),
-                    in: RoundedRectangle(cornerRadius: 8)
+                    in: RoundedRectangle(cornerRadius: theme.currentTheme.radius(8))
                 )
                 .contentShape(.rect)
         }
@@ -92,7 +92,7 @@ struct OrbitalTelemetry: View {
     private func metric(_ tab: NotchTab, _ icon: String, _ value: String, _ color: Color, detail: String? = nil) -> some View {
         Button(action: { coordinator.select(tab) }) {
             HStack(spacing: 5) {
-                Image(systemName: icon).foregroundStyle(theme.currentTheme == .engineeringV2 ? color : .white)
+                Image(systemName: icon).foregroundStyle(theme.currentTheme != .classicV1 ? color : .white)
                 Text(value).foregroundStyle(V2Colors.milk)
             }
             .frame(minWidth: 34, minHeight: 24)
@@ -127,7 +127,7 @@ struct OrbitalCommandPalette: View {
     @ObservedObject private var theme = ThemeManager.shared
     @FocusState private var searchFocused: Bool
     @State private var selection = 0
-    private var accent: Color { theme.currentTheme == .engineeringV2 ? V2Colors.ice1 : .white }
+    private var accent: Color { theme.currentTheme != .classicV1 ? V2Colors.ice1 : .white }
 
     private var matches: [Entry] {
         var options = NotchTab.allCases.map { tab in
@@ -238,7 +238,7 @@ struct OrbitalCommandPalette: View {
             .frame(height: 38)
             .heroInputBox(cornerRadius: 10)
             .overlay {
-                RoundedRectangle(cornerRadius: 10).strokeBorder(searchFocused ? accent : .clear, lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: theme.currentTheme.radius(10)).strokeBorder(searchFocused ? accent : .clear, lineWidth: 1.5)
                     .allowsHitTesting(false)
             }
 
@@ -290,7 +290,7 @@ struct OrbitalCommandPalette: View {
                             .foregroundStyle(selected ? accent : V2Colors.milk)
                             .padding(.horizontal, 12)
                             .frame(height: 32)
-                            .background(selected ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                            .background(selected ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: theme.currentTheme.radius(8)))
                             .contentShape(.rect)
                         }
                         .buttonStyle(.plain)

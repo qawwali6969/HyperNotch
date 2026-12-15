@@ -34,11 +34,12 @@ struct SettingsView: View {
     }
 
     @State private var section: SectionID = .appearance
+    @State private var hoveredTheme: AppTheme?
     @State private var confirmClear = false
     @State private var geminiKey = ""
     @State private var zaiKey = ""
 
-    private var accent: Color { theme.currentTheme == .engineeringV2 ? V2Colors.ice1 : .white }
+    private var accent: Color { theme.currentTheme.palette.accent }
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
@@ -102,7 +103,7 @@ struct SettingsView: View {
             .foregroundStyle(active ? accent : V2Colors.dim)
             .padding(.horizontal, 8)
             .frame(height: 33)
-            .background(active ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .background(active ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: theme.currentTheme.radius(8)))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -112,7 +113,7 @@ struct SettingsView: View {
 
     private var appearance: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                 ForEach(AppTheme.allCases) { option in
                     themePreview(option)
                 }
@@ -156,34 +157,67 @@ struct SettingsView: View {
 
     private func themePreview(_ option: AppTheme) -> some View {
         let selected = option == theme.currentTheme
-        let orbit = option == .engineeringV2
-        let tint = orbit ? V2Colors.ice1 : Color.white
+        let hovered = option == hoveredTheme
+        let palette = option.palette
+        let outline = RoundedRectangle(cornerRadius: 9, style: .continuous)
         return Button(action: { theme.setTheme(option) }) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    OrbitalMark(tint: tint)
-                    Text(option.displayName).font(.system(size: 13, weight: .semibold))
-                    Spacer()
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(selected ? tint : V2Colors.faint)
-                }
-                Text(option.subtitle).font(.system(size: 11)).foregroundStyle(V2Colors.dim).lineLimit(1)
-                HStack(spacing: 4) {
-                    ForEach(0..<4, id: \.self) { index in
-                        let palette = orbit ? [V2Colors.ice, V2Colors.ice2, V2Colors.violet, V2Colors.lime]
-                            : [Color.white, Color(white: 0.8), Color(white: 0.65), Color(white: 0.45)]
-                        Capsule().fill(palette[index]).frame(height: 4)
+            ZStack(alignment: .bottom) {
+                // Print edge to edge under a soft caption, with the same 83pt
+                // pointer target and no motion on the five resting cards.
+                LinearGradient(colors: [palette.upper, palette.background],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                HyperSkinArtwork(theme: option, variant: .preview, active: hovered)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 70)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .clipped()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                LinearGradient(stops: [
+                    .init(color: palette.background.opacity(0), location: 0.52),
+                    .init(color: palette.background.opacity(0.87), location: 0.78),
+                    .init(color: palette.background, location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+                HStack(spacing: 5) {
+                    Text(option.displayName)
+                        .font(option.heading(12))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.9)
+                    Spacer(minLength: 1)
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(palette.accent)
+                    } else {
+                        HStack(spacing: 2) {
+                            ForEach(0..<3, id: \.self) { index in
+                                Capsule().fill([palette.line, palette.accent, palette.auxiliary][index])
+                                    .frame(width: 7, height: 3)
+                            }
+                        }
+                        .accessibilityHidden(true)
                     }
                 }
-                .accessibilityHidden(true)
+                .foregroundStyle(palette.text)
+                .padding(.horizontal, 9)
+                .frame(height: 25)
             }
-            .padding(11)
-            .frame(maxWidth: .infinity)
-            .background(orbit ? Color(hex: "121F2D") : Color(white: 0.07), in: RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? tint : V2Colors.edge, lineWidth: 1.5) }
+            .frame(height: 83)
+            .background(palette.background)
+            .clipShape(outline)
+            .overlay {
+                outline.strokeBorder(selected ? palette.accent : palette.line.opacity(hovered ? 0.95 : 0.35),
+                                     lineWidth: selected ? 2 : 1)
+            }
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .onHover { inside in
+            if inside { hoveredTheme = option }
+            else if hoveredTheme == option { hoveredTheme = nil }
+        }
+        .help(option.subtitle)
         .accessibilityLabel(option.displayName)
+        .accessibilityHint(option.subtitle)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("settings.theme.\(option.rawValue)")
     }

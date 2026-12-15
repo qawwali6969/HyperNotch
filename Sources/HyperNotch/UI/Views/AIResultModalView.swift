@@ -14,11 +14,11 @@ struct AIResultModalView: View {
             HStack(spacing: 6) {
                 Image(systemName: ai.activeAction?.icon ?? "sparkles")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.ice1 : Color.white)
+                    .foregroundStyle(themeManager.currentTheme != .classicV1 ? V2Colors.ice1 : Color.white)
                 
                 Text(ai.activeAction?.localizedTitle ?? loc("AI Response", "AI Ответ"))
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
+                    .foregroundStyle(themeManager.currentTheme != .classicV1 ? V2Colors.milk : Color.white)
                 
                 Spacer()
                 
@@ -62,7 +62,7 @@ struct AIResultModalView: View {
                 }) {
                     Image(systemName: "xmark")
                         .font(.system(size: 9.5, weight: .bold))
-                        .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.faint : Color.white.opacity(0.6))
+                        .foregroundStyle(themeManager.currentTheme != .classicV1 ? V2Colors.faint : Color.white.opacity(0.6))
                         .frame(width: 22, height: 22)
                         .background(Circle().fill(Color.white.opacity(0.06)))
                 }
@@ -89,7 +89,7 @@ struct AIResultModalView: View {
                                 .controlSize(.small)
                             Text(loc("AI is generating response...", "Нейросеть генерирует ответ..."))
                                 .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.ice1 : Color.white.opacity(0.8))
+                                .foregroundStyle(themeManager.currentTheme != .classicV1 ? V2Colors.ice1 : Color.white.opacity(0.8))
                         }
                         .padding(.vertical, 10)
                     } else if let error = ai.errorMessage {
@@ -108,7 +108,7 @@ struct AIResultModalView: View {
                     } else {
                         Text(ai.resultText)
                             .font(.system(size: 13))
-                            .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
+                            .foregroundStyle(themeManager.currentTheme != .classicV1 ? V2Colors.milk : Color.white)
                             .textSelection(.enabled)
                             .lineSpacing(3.5)
                     }

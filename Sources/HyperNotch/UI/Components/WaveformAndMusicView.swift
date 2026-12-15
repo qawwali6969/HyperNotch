@@ -41,7 +41,7 @@ struct CompactMusicHUDView: View {
     var body: some View {
         HStack(spacing: 4) {
             LiveWaveformView(isPlaying: media.isPlaying,
-                             barColor: theme.currentTheme == .engineeringV2 ? V2Colors.ice1 : .white)
+                             barColor: theme.currentTheme != .classicV1 ? V2Colors.ice1 : .white)
             Text(media.trackTitle.isEmpty ? (media.activeApp?.rawValue ?? loc("Music", "Музыка")) : media.trackTitle)
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(V2Colors.milk)

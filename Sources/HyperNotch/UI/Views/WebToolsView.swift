@@ -183,7 +183,7 @@ struct WebToolsView: View {
         ZStack {
             RoundedRectangle(cornerRadius: 11)
                 .fill(
-                    themeManager.currentTheme == .engineeringV2
+                    themeManager.currentTheme != .classicV1
                         ? LinearGradient(colors: [V2Colors.ice.opacity(0.24), V2Colors.ice.opacity(0.08)], startPoint: .top, endPoint: .bottom)
                         : LinearGradient(colors: [Color(white: 0.22), Color(white: 0.10)], startPoint: .top, endPoint: .bottom)
                 )
@@ -191,7 +191,7 @@ struct WebToolsView: View {
                 .overlay(
                     RoundedRectangle(cornerRadius: 11)
                         .stroke(
-                            themeManager.currentTheme == .engineeringV2 ? V2Colors.ice2.opacity(0.7) : Color.white.opacity(0.25),
+                            themeManager.currentTheme != .classicV1 ? V2Colors.ice2.opacity(0.7) : Color.white.opacity(0.25),
                             lineWidth: 1.2
                         )
                 )
@@ -216,7 +216,7 @@ struct WebToolsView: View {
                     }
                 )
                 .shadow(
-                    color: themeManager.currentTheme == .engineeringV2 ? V2Colors.ice.opacity(0.35) : colorFromName(selectedColor).opacity(0.25),
+                    color: themeManager.currentTheme != .classicV1 ? V2Colors.ice.opacity(0.35) : colorFromName(selectedColor).opacity(0.25),
                     radius: 6,
                     y: 2
                 )
@@ -228,25 +228,25 @@ struct WebToolsView: View {
             TextField(loc("Title (Claude / Midjourney)", "Название (Claude / Midjourney)"), text: $newTitle)
                 .textFieldStyle(.plain)
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
-                .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
+                .foregroundStyle(themeManager.currentTheme != .classicV1 ? V2Colors.milk : Color.white)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4.5)
                 .background(
                     RoundedRectangle(cornerRadius: 6)
                         .fill(Color.white.opacity(0.04))
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(themeManager.currentTheme == .engineeringV2 ? V2Colors.edge : Color.white.opacity(0.12), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(themeManager.currentTheme != .classicV1 ? V2Colors.edge : Color.white.opacity(0.12), lineWidth: 1))
                 )
             
             TextField(loc("URL (https://...)", "URL (https://...)"), text: $newUrl)
                 .textFieldStyle(.plain)
                 .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(themeManager.currentTheme == .engineeringV2 ? V2Colors.ice1 : Color.white)
+                .foregroundStyle(themeManager.currentTheme != .classicV1 ? V2Colors.ice1 : Color.white)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4.5)
                 .background(
                     RoundedRectangle(cornerRadius: 6)
                         .fill(Color.white.opacity(0.04))
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(themeManager.currentTheme == .engineeringV2 ? V2Colors.edge : Color.white.opacity(0.12), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(themeManager.currentTheme != .classicV1 ? V2Colors.edge : Color.white.opacity(0.12), lineWidth: 1))
                 )
                 .onChange(of: newUrl) { _, newVal in
                     autoDetectIconAndColor(for: newVal)
@@ -277,15 +277,15 @@ struct WebToolsView: View {
                     .padding(.vertical, 3)
                     .background(
                         Capsule()
-                            .fill(isSelected ? (themeManager.currentTheme == .engineeringV2 ? V2Colors.ice.opacity(0.22) : Color.white.opacity(0.2)) : Color.white.opacity(0.04))
+                            .fill(isSelected ? (themeManager.currentTheme != .classicV1 ? V2Colors.ice.opacity(0.22) : Color.white.opacity(0.2)) : Color.white.opacity(0.04))
                             .overlay(
                                 Capsule().stroke(
-                                    isSelected ? (themeManager.currentTheme == .engineeringV2 ? V2Colors.ice2.opacity(0.6) : Color.white) : (themeManager.currentTheme == .engineeringV2 ? V2Colors.edge : Color.white.opacity(0.1)),
+                                    isSelected ? (themeManager.currentTheme != .classicV1 ? V2Colors.ice2.opacity(0.6) : Color.white) : (themeManager.currentTheme != .classicV1 ? V2Colors.edge : Color.white.opacity(0.1)),
                                     lineWidth: 1
                                 )
                             )
                     )
-                    .foregroundStyle(isSelected ? (themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white) : (themeManager.currentTheme == .engineeringV2 ? V2Colors.faint : Color.secondary))
+                    .foregroundStyle(isSelected ? (themeManager.currentTheme != .classicV1 ? V2Colors.milk : Color.white) : (themeManager.currentTheme != .classicV1 ? V2Colors.faint : Color.secondary))
                 }
                 .buttonStyle(.plain)
             }
@@ -299,7 +299,7 @@ struct WebToolsView: View {
                     Text(loc("Use favicon", "Использовать favicon"))
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
                 }
-                .foregroundStyle(useFavicon ? (themeManager.currentTheme == .engineeringV2 ? V2Colors.ice1 : Color.white) : (themeManager.currentTheme == .engineeringV2 ? V2Colors.faint : Color.secondary))
+                .foregroundStyle(useFavicon ? (themeManager.currentTheme != .classicV1 ? V2Colors.ice1 : Color.white) : (themeManager.currentTheme != .classicV1 ? V2Colors.faint : Color.secondary))
             }
             .toggleStyle(.checkbox)
             .onChange(of: useFavicon) { _, enabled in
@@ -322,7 +322,7 @@ struct WebToolsView: View {
                         RoundedRectangle(cornerRadius: 6)
                             .fill(
                                 isSelected
-                                    ? (themeManager.currentTheme == .engineeringV2 ? V2Colors.ice.opacity(0.24) : Color.white.opacity(0.2))
+                                    ? (themeManager.currentTheme != .classicV1 ? V2Colors.ice.opacity(0.24) : Color.white.opacity(0.2))
                                     : Color.white.opacity(0.04)
                             )
                             .frame(width: 28, height: 28)
@@ -330,8 +330,8 @@ struct WebToolsView: View {
                                 RoundedRectangle(cornerRadius: 6)
                                     .stroke(
                                         isSelected
-                                            ? (themeManager.currentTheme == .engineeringV2 ? V2Colors.ice2.opacity(0.7) : Color.white)
-                                            : (themeManager.currentTheme == .engineeringV2 ? V2Colors.edge : Color.white.opacity(0.1)),
+                                            ? (themeManager.currentTheme != .classicV1 ? V2Colors.ice2.opacity(0.7) : Color.white)
+                                            : (themeManager.currentTheme != .classicV1 ? V2Colors.edge : Color.white.opacity(0.1)),
                                         lineWidth: 1
                                     )
                             )
@@ -340,8 +340,8 @@ struct WebToolsView: View {
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(
                                 isSelected
-                                    ? (themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white)
-                                    : (themeManager.currentTheme == .engineeringV2 ? V2Colors.faint : Color.secondary)
+                                    ? (themeManager.currentTheme != .classicV1 ? V2Colors.milk : Color.white)
+                                    : (themeManager.currentTheme != .classicV1 ? V2Colors.faint : Color.secondary)
                             )
                     }
                 }
@@ -536,7 +536,7 @@ struct WebToolsView: View {
                         }
                         
                         Rectangle()
-                            .fill(themeManager.currentTheme == .engineeringV2 ? V2Colors.line : Color.white.opacity(0.12))
+                            .fill(themeManager.currentTheme != .classicV1 ? V2Colors.line : Color.white.opacity(0.12))
                             .frame(width: 1, height: 26)
                             .padding(.horizontal, 2)
                         
@@ -559,21 +559,21 @@ struct WebToolsView: View {
     private var dockPillBackground: some View {
         RoundedRectangle(cornerRadius: 13, style: .continuous)
             .fill(
-                themeManager.currentTheme == .engineeringV2
+                themeManager.currentTheme != .classicV1
                     ? AnyShapeStyle(LinearGradient(colors: [Color.white.opacity(0.065), Color.white.opacity(0.02)], startPoint: .top, endPoint: .bottom))
                     : AnyShapeStyle(Color.black.opacity(0.85))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(
-                    themeManager.currentTheme == .engineeringV2 ? V2Colors.edge : Color.white.opacity(0.12),
+                    themeManager.currentTheme != .classicV1 ? V2Colors.edge : Color.white.opacity(0.12),
                     lineWidth: 1
                 )
             )
-            .shadow(color: (themeManager.currentTheme == .engineeringV2 ? Color(hex: "050608") : Color.black).opacity(0.55), radius: 16, y: 6)
+            .shadow(color: (themeManager.currentTheme != .classicV1 ? Color(hex: "050608") : Color.black).opacity(0.55), radius: 16, y: 6)
     }
     
     private var dockAddFill: Color {
-        if themeManager.currentTheme == .engineeringV2 {
+        if themeManager.currentTheme != .classicV1 {
             return isAddHovered ? V2Colors.ice.opacity(0.18) : Color.white.opacity(0.035)
         } else {
             return isAddHovered ? Color.white.opacity(0.18) : Color.white.opacity(0.08)
@@ -581,7 +581,7 @@ struct WebToolsView: View {
     }
     
     private var dockAddStroke: Color {
-        if themeManager.currentTheme == .engineeringV2 {
+        if themeManager.currentTheme != .classicV1 {
             return isAddHovered ? V2Colors.ice2.opacity(0.7) : V2Colors.edge
         } else {
             return isAddHovered ? Color.white.opacity(0.35) : Color.white.opacity(0.12)
@@ -589,7 +589,7 @@ struct WebToolsView: View {
     }
     
     private var dockAddForeground: Color {
-        if themeManager.currentTheme == .engineeringV2 {
+        if themeManager.currentTheme != .classicV1 {
             return isAddHovered ? V2Colors.ice1 : V2Colors.faint
         } else {
             return isAddHovered ? Color.white : Color.secondary
@@ -626,7 +626,7 @@ struct WebToolsView: View {
     private var tooltipDefaultText: some View {
         let browserName = manager.selectedBrowser.rawValue.uppercased()
         let txt = loc("Open in \(browserName) · Right-click to manage", "Открыть в \(browserName) · Правый клик для управления")
-        let fgColor = themeManager.currentTheme == .engineeringV2 ? V2Colors.faint : Color.secondary
+        let fgColor = themeManager.currentTheme != .classicV1 ? V2Colors.faint : Color.secondary
         return Text(txt)
             .font(.system(size: 11, weight: .semibold, design: .monospaced))
             .foregroundStyle(fgColor)
@@ -634,10 +634,10 @@ struct WebToolsView: View {
     
     @ViewBuilder
     private func tooltipHoveredText(for item: WebToolItem) -> some View {
-        let titleColor = themeManager.currentTheme == .engineeringV2 ? V2Colors.milk : Color.white
-        let hostColor = themeManager.currentTheme == .engineeringV2 ? V2Colors.ice1 : Color.secondary
-        let capsuleBg = themeManager.currentTheme == .engineeringV2 ? V2Colors.ice.opacity(0.12) : Color.white.opacity(0.08)
-        let capsuleStroke = themeManager.currentTheme == .engineeringV2 ? V2Colors.ice.opacity(0.25) : Color.white.opacity(0.12)
+        let titleColor = themeManager.currentTheme != .classicV1 ? V2Colors.milk : Color.white
+        let hostColor = themeManager.currentTheme != .classicV1 ? V2Colors.ice1 : Color.secondary
+        let capsuleBg = themeManager.currentTheme != .classicV1 ? V2Colors.ice.opacity(0.12) : Color.white.opacity(0.08)
+        let capsuleStroke = themeManager.currentTheme != .classicV1 ? V2Colors.ice.opacity(0.25) : Color.white.opacity(0.12)
         
         HStack(spacing: 5) {
             Text(item.title).lineLimit(1).truncationMode(.middle)
@@ -704,7 +704,7 @@ struct DockItemButton: View {
     @ObservedObject var themeManager = ThemeManager.shared
     
     private var bgFill: AnyShapeStyle {
-        if themeManager.currentTheme == .engineeringV2 {
+        if themeManager.currentTheme != .classicV1 {
             if isHovered {
                 return AnyShapeStyle(LinearGradient(colors: [V2Colors.ice.opacity(0.22), V2Colors.ice.opacity(0.08)], startPoint: .top, endPoint: .bottom))
             } else {
@@ -723,7 +723,7 @@ struct DockItemButton: View {
     }
     
     private var strokeColor: Color {
-        if themeManager.currentTheme == .engineeringV2 {
+        if themeManager.currentTheme != .classicV1 {
             return isHovered ? V2Colors.ice2.opacity(0.7) : V2Colors.edge
         } else {
             return isHovered ? Color.white.opacity(0.45) : Color.white.opacity(0.15)
@@ -731,7 +731,7 @@ struct DockItemButton: View {
     }
     
     private var iconForeground: Color {
-        if themeManager.currentTheme == .engineeringV2 {
+        if themeManager.currentTheme != .classicV1 {
             if item.colorName == "white" || item.displayColor == .white {
                 return isHovered ? V2Colors.milk : V2Colors.dim
             } else {
@@ -766,12 +766,12 @@ struct DockItemButton: View {
                                 Image(systemName: item.iconName)
                                     .font(.system(size: 19, weight: .semibold))
                                     .foregroundStyle(iconForeground)
-                                    .shadow(color: (themeManager.currentTheme == .engineeringV2 ? V2Colors.ice : iconForeground).opacity(isHovered ? 0.5 : 0.1), radius: isHovered ? 6 : 1, y: 1)
+                                    .shadow(color: (themeManager.currentTheme != .classicV1 ? V2Colors.ice : iconForeground).opacity(isHovered ? 0.5 : 0.1), radius: isHovered ? 6 : 1, y: 1)
                             }
                         }
                     )
                     .shadow(
-                        color: themeManager.currentTheme == .engineeringV2
+                        color: themeManager.currentTheme != .classicV1
                             ? V2Colors.ice.opacity(isHovered ? 0.35 : 0.0)
                             : (item.useCustomFavicon ? Color.white : iconForeground).opacity(isHovered ? 0.35 : 0.05),
                         radius: isHovered ? 10 : 2,
