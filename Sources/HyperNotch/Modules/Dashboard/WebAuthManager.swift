@@ -1,5 +1,6 @@
 import Cocoa
 import WebKit
+import HyperNotchCore
 
 @MainActor
 class WebAuthManager: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
@@ -46,7 +47,7 @@ class WebAuthManager: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDele
         )
         
         let hostName = url.host ?? "Сайт"
-        window.title = "Вход на \(hostName) (Google / Пароль) — HyperNotch"
+        window.title = loc("Sign in to \(hostName) — HyperNotch", "Вход на \(hostName) — HyperNotch")
         window.level = .floating
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.isReleasedWhenClosed = false
@@ -63,7 +64,7 @@ class WebAuthManager: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDele
         topBar.wantsLayer = true
         topBar.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
         
-        let urlField = NSTextField(labelWithString: url.absoluteString)
+        let urlField = NSTextField(labelWithString: hostName)
         urlField.frame = NSRect(x: 14, y: 12, width: windowWidth - 230, height: 20)
         urlField.autoresizingMask = [.width]
         urlField.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -72,7 +73,7 @@ class WebAuthManager: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDele
         topBar.addSubview(urlField)
         self.currentUrlField = urlField
         
-        let doneBtn = NSButton(title: "✓ Я вошел — Готово", target: self, action: #selector(manualDone))
+        let doneBtn = NSButton(title: loc("Done signing in", "Готово, я вошёл"), target: self, action: #selector(manualDone))
         doneBtn.frame = NSRect(x: windowWidth - 200, y: 8, width: 186, height: 30)
         doneBtn.autoresizingMask = [.minXMargin]
         doneBtn.bezelStyle = .rounded
@@ -135,8 +136,8 @@ class WebAuthManager: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDele
     
     // MARK: - WKNavigationDelegate
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard let currentUrl = webView.url?.absoluteString else { return }
-        currentUrlField?.stringValue = currentUrl
+        guard webView.url != nil else { return }
+        currentUrlField?.stringValue = webView.url?.host ?? ""
         
         guard let host = webView.url?.host?.lowercased() else { return }
         
@@ -146,7 +147,7 @@ class WebAuthManager: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDele
         }
         
         let path = webView.url?.path.lowercased() ?? ""
-        let isBackOnTargetSite = !targetHost.isEmpty && host.contains(targetHost.lowercased())
+        let isBackOnTargetSite = !targetHost.isEmpty && host == targetHost.lowercased()
         let isSuccessPage = path.contains("/admin") || path.contains("/account") || path.contains("/dashboard")
         
         // Auto-close only if we are back on the target site AND reached an authenticated page
@@ -161,8 +162,7 @@ class WebAuthManager: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDele
                 guard let self = self else { return }
                 let domain = self.targetHost.lowercased()
                 let matchingCookies = cookies.filter { c in
-                    let clean = c.domain.hasPrefix(".") ? String(c.domain.dropFirst()) : c.domain
-                    return domain.localizedCaseInsensitiveContains(clean) || clean.localizedCaseInsensitiveContains(domain)
+                    DashboardScope.accepts(domain: c.domain, on: domain)
                 }
                 
                 let hasSession = matchingCookies.contains { c in
@@ -179,25 +179,11 @@ class WebAuthManager: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDele
         }
     }
     
-    func checkHasSession(for domain: String, completion: @escaping @Sendable (Bool) -> Void) {
-        WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
-            let cleanDomain = domain.lowercased()
-            let hasValid = cookies.contains { c in
-                let clean = c.domain.hasPrefix(".") ? String(c.domain.dropFirst()) : c.domain
-                let matches = cleanDomain.localizedCaseInsensitiveContains(clean) || clean.localizedCaseInsensitiveContains(cleanDomain)
-                let isSession = c.name.lowercased().contains("session") || c.name.lowercased().contains("token") || c.name.lowercased().contains("auth")
-                return matches && isSession
-            }
-            completion(hasValid)
-        }
-    }
-    
     func logout(domain: String) {
         WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
             let cleanDomain = domain.lowercased()
             for cookie in cookies {
-                let clean = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
-                if cleanDomain.localizedCaseInsensitiveContains(clean) || clean.localizedCaseInsensitiveContains(cleanDomain) {
+                if DashboardScope.accepts(domain: cookie.domain, on: cleanDomain) {
                     WKWebsiteDataStore.default().httpCookieStore.delete(cookie)
                 }
             }

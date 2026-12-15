@@ -22,6 +22,7 @@ class ScreenshotManager: ObservableObject {
     
     @Published var items: [ScreenshotItem] = []
     @Published var isLoading = false
+    @Published var errorMessage: String?
     @Published var copiedItemId: UUID? = nil
     
     private var directorySource: DispatchSourceFileSystemObject?
@@ -49,6 +50,7 @@ class ScreenshotManager: ObservableObject {
     }
     
     func loadScreenshots() {
+        errorMessage = nil
         let dir = screenshotDirectory
         let allowedExtensions = Set(["png", "jpg", "jpeg", "heic", "tiff"])
         
@@ -57,6 +59,7 @@ class ScreenshotManager: ObservableObject {
             includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey],
             options: [.skipsHiddenFiles]
         ) else {
+            errorMessage = loc("Cannot read your screenshots folder.", "Нет доступа к папке снимков.")
             return
         }
         
@@ -134,10 +137,17 @@ class ScreenshotManager: ObservableObject {
     }
     
     func copyImage(item: ScreenshotItem) {
-        guard let image = NSImage(contentsOf: item.url) else { return }
+        guard let image = NSImage(contentsOf: item.url) else {
+            errorMessage = loc("Cannot open the image.", "Не удалось прочитать файл.")
+            return
+        }
         let pb = NSPasteboard.general
         pb.clearContents()
-        pb.writeObjects([image, item.url as NSURL])
+        guard pb.writeObjects([image, item.url as NSURL]) else {
+            errorMessage = loc("Could not copy image.", "Не удалось скопировать изображение.")
+            return
+        }
+        errorMessage = nil
         
         self.copiedItemId = item.id
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
@@ -154,16 +164,24 @@ class ScreenshotManager: ObservableObject {
     }
     
     func delete(item: ScreenshotItem) {
-        try? FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
+        do {
+            try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
+            errorMessage = nil
+        } catch {
+            errorMessage = loc("Could not move file to Trash.", "Не удалось переместить файл в Корзину.")
+            return
+        }
         withAnimation(.spring) {
             self.items.removeAll { $0.id == item.id }
         }
     }
     
     func captureArea() {
-        if !CGPreflightScreenCaptureAccess() {
-            CGRequestScreenCaptureAccess()
+        guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
+            errorMessage = loc("Allow Screen Recording in System Settings.", "Разрешите запись экрана в настройках macOS.")
+            return
         }
+        errorMessage = nil
         
         NotchStateCoordinator.shared.close(force: true)
         
@@ -186,7 +204,12 @@ class ScreenshotManager: ObservableObject {
                 }
             }
             
-            try? task.run()
+            do {
+                try task.run()
+            } catch {
+                self.errorMessage = loc("Could not start screen capture.", "Не удалось запустить снимок экрана.")
+                NotchStateCoordinator.shared.open(tab: .screenshots)
+            }
         }
     }
     

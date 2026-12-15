@@ -1,262 +1,238 @@
 import SwiftUI
-import AppKit
+import HyperNotchCore
 
+@MainActor
 struct ClipboardView: View {
-    @ObservedObject var manager = ClipboardManager.shared
     @ObservedObject var quickAI = QuickAIEngine.shared
+    @ObservedObject var manager = ClipboardManager.shared
     @ObservedObject var localization = LocalizationManager.shared
     @State private var copiedId: UUID?
-    
+
     var body: some View {
+        let items = manager.filteredItems
         ZStack {
             VStack(spacing: 8) {
-                // V2 Module Header
-                V2ModuleHeader(
-                    tab: .clipboard,
-                    statusText: "\(manager.filteredItems.count) \(loc("ITEMS", "ЗАПИСЕЙ"))"
-                ) {
-                    // Quick AI Query Field
-                    HStack(spacing: 5) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 9))
-                            .foregroundStyle(V2Colors.ice1)
-                        TextField(loc("Ask AI...", "Спросить AI..."), text: $quickAI.quickPromptQuery)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 9.5, design: .monospaced))
-                            .foregroundStyle(V2Colors.milk)
-                            .onSubmit {
-                                quickAI.submitQuickPrompt()
-                            }
+                V2ModuleHeader(tab: .clipboard, statusText: manager.isPaused
+                    ? loc("Capture paused", "Запись на паузе")
+                    : loc("\(items.count) shown · in memory", "Показано: \(items.count) · в памяти")) {
+                    pauseControls
+                    V2GlassButton(title: loc("Clear unpinned", "Убрать незакреплённые"), icon: "trash") {
+                        manager.clearUnpinned()
                     }
-                    .padding(.vertical, 3)
-                    .padding(.horizontal, 7)
-                    .frame(width: 135)
-                    .heroInputBox(cornerRadius: 6)
-                    
-                    // Search Bar
-                    HStack(spacing: 5) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 9.5))
-                            .foregroundStyle(V2Colors.faint)
-                        
-                        TextField(loc("Search...", "Поиск..."), text: $manager.searchQuery)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(V2Colors.milk)
-                    }
-                    .padding(.vertical, 3)
-                    .padding(.horizontal, 7)
-                    .frame(width: 135)
-                    .heroInputBox(cornerRadius: 6)
-                    
-                    V2GlassButton(title: loc("Clear", "Очистить"), icon: "trash") {
-                        withAnimation {
-                            manager.clearUnpinned()
-                        }
-                    }
+                    .disabled(!manager.history.contains { !$0.isPinned })
                 }
-                
-                // Items List
-                if manager.filteredItems.isEmpty {
-                    VStack(spacing: 6) {
-                        Image(systemName: "doc.on.clipboard")
-                            .font(.system(size: 26))
-                            .foregroundStyle(V2Colors.ice.opacity(0.4))
-                        
-                        Text(loc("Clipboard is empty", "Буфер обмена пуст"))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(V2Colors.milk)
-                        
-                        Text(loc("Copied text and code snippets will appear here automatically", "Скопированный текст и фрагменты кода появятся здесь автоматически"))
-                            .font(.system(size: 9, design: .monospaced))
-                            .foregroundStyle(V2Colors.faint)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.bottom, 8)
+
+                controls
+                if items.isEmpty {
+                    emptyState
                 } else {
                     ScrollView(.vertical, showsIndicators: true) {
                         LazyVStack(spacing: 6) {
-                            ForEach(manager.filteredItems) { item in
+                            ForEach(items) { item in
                                 ClipboardRowView(item: item, copiedId: $copiedId)
                             }
                         }
                         .padding(.horizontal, 16)
-                        .padding(.bottom, 8)
+                        .padding(.bottom, 12)
                     }
                 }
             }
-            
-            // Inline AI Result Modal Overlay
+
             if quickAI.isPresented {
-                Color.black.opacity(0.4)
+                Color.black.opacity(0.48)
                     .ignoresSafeArea()
-                    .onTapGesture {
-                        withAnimation(.spring) {
-                            quickAI.isPresented = false
-                        }
-                    }
-                
-                AIResultModalView()
-                    .transition(.scale(scale: 0.95).combined(with: .opacity))
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
+                    .onTapGesture { quickAI.isPresented = false }
+                AIResultModalView().padding(.horizontal, 20).padding(.vertical, 10)
             }
         }
     }
+
+    @ViewBuilder
+    private var pauseControls: some View {
+        if let deadline = manager.resumeAt {
+            Label {
+                Text(deadline, style: .timer).monospacedDigit()
+            } icon: {
+                Image(systemName: "timer")
+            }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(V2Colors.amber)
+            .accessibilityLabel(loc("History resumes at ", "Запись возобновится в ") +
+                                deadline.formatted(date: .omitted, time: .standard))
+            .help(loc("Resumes at ", "Запись возобновится в ") +
+                  deadline.formatted(date: .omitted, time: .standard))
+        }
+        if !manager.isPaused {
+            V2GlassButton(title: loc("15 min", "15 мин"), icon: "timer") {
+                manager.pauseForQuarterHour()
+            }
+            .keyboardShortcut("p", modifiers: [.command, .option])
+            .accessibilityIdentifier("clipboard.pause15")
+            .accessibilityLabel(loc("Pause clipboard history for 15 minutes", "Приостановить запись истории на 15 минут"))
+            .help(loc("Pause history for 15 minutes (⌥⌘P)", "Приостановить запись истории на 15 минут (⌥⌘P)"))
+        }
+        V2GlassButton(title: manager.isPaused ? loc("Resume", "Продолжить") : loc("Pause", "Пауза"),
+                      icon: manager.isPaused ? "play.fill" : "pause.fill",
+                      isKey: manager.isPaused) {
+            manager.setPaused(!manager.isPaused)
+        }
+        .keyboardShortcut("p", modifiers: [.command, .shift])
+        .accessibilityIdentifier("clipboard.pause")
+        .accessibilityLabel(manager.isPaused ? loc("Resume clipboard history", "Возобновить запись истории")
+            : loc("Pause history until resumed or app restart", "Приостановить запись до возобновления или перезапуска"))
+        .help(manager.isPaused ? loc("Resume history (⇧⌘P)", "Возобновить запись (⇧⌘P)")
+            : loc("Pause history until resumed or app restart (⇧⌘P)",
+                  "Остановить запись до возобновления или перезапуска (⇧⌘P)"))
+    }
+
+    private var controls: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(V2Colors.dim)
+                TextField(loc("Search history", "Поиск в истории"), text: $manager.searchQuery)
+                    .accessibilityIdentifier("clipboard.search")
+                if !manager.searchQuery.isEmpty {
+                    Button { manager.searchQuery = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(V2Colors.dim)
+                    }
+                    .buttonStyle(.plain).accessibilityLabel(loc("Clear search", "Сбросить поиск"))
+                }
+            }
+            .padding(.horizontal, 9).frame(height: 29).heroInputBox(cornerRadius: 9)
+
+            Picker(loc("Filter", "Фильтр"), selection: $manager.filter) {
+                Text(loc("All", "Все")).tag(ClipboardFilter.all)
+                Text(loc("Pinned", "Закреплённые")).tag(ClipboardFilter.pinned)
+                Text(loc("Code", "Код")).tag(ClipboardFilter.code)
+            }
+            .labelsHidden().pickerStyle(.segmented).frame(width: 240)
+            .accessibilityIdentifier("clipboard.filter")
+
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles").foregroundStyle(V2Colors.ice1)
+                TextField(loc("Ask AI…", "Спросить ИИ…"), text: $quickAI.quickPromptQuery)
+                    .onSubmit { quickAI.submitQuickPrompt() }
+                Button { quickAI.submitQuickPrompt() } label: {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 17)).foregroundStyle(V2Colors.ice1)
+                }
+                .buttonStyle(.plain)
+                .disabled(quickAI.quickPromptQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || quickAI.isGenerating)
+                .accessibilityLabel(loc("Send to AI", "Отправить ИИ"))
+            }
+            .padding(.horizontal, 9).frame(width: 212, height: 29)
+            .heroInputBox(cornerRadius: 9)
+        }
+        .padding(.horizontal, 16)
+        .font(.system(size: 12))
+        .foregroundStyle(V2Colors.milk)
+        .textFieldStyle(.plain)
+    }
+
+    private var emptyState: some View {
+        let filtered = !manager.searchQuery.isEmpty || manager.filter != .all
+        return VStack(spacing: 8) {
+            Image(systemName: filtered ? "text.magnifyingglass" : (manager.isPaused ? "pause.circle" : "doc.on.clipboard"))
+                .font(.system(size: 26, weight: .medium)).foregroundStyle(V2Colors.ice1)
+            if filtered {
+                Text(loc("No matches", "Совпадений нет"))
+                V2GlassButton(title: loc("Reset filters", "Сбросить фильтры"), icon: "arrow.counterclockwise") {
+                    manager.searchQuery = ""
+                    manager.filter = .all
+                }
+            } else if manager.isPaused {
+                Text(loc("New copies won’t enter history", "Новые записи не попадают в историю"))
+            } else {
+                Text(loc("Copy text or code to start", "Скопируйте текст или код"))
+                Text(loc("Up to 50 items · 256 KiB each · suspected secrets skipped",
+                         "До 50 записей по 256 КиБ · возможные секреты пропускаются"))
+                    .font(.system(size: 11)).foregroundStyle(V2Colors.dim)
+            }
+        }
+        .font(.system(size: 14, weight: .semibold))
+        .foregroundStyle(V2Colors.milk)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.bottom, 12)
+    }
 }
 
+@MainActor
 struct ClipboardRowView: View {
     let item: ClipboardItem
     @Binding var copiedId: UUID?
     @ObservedObject var manager = ClipboardManager.shared
     @ObservedObject var localization = LocalizationManager.shared
     @State private var isHovered = false
-    
+
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            // Icon
-            Image(systemName: item.isPinned ? "pin.fill" : (item.isCodeSnippet ? "curlybraces" : "text.alignleft"))
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(item.isPinned ? Color.orange : (item.isCodeSnippet ? Color.cyan : Color.white.opacity(0.8)))
-                .shadow(color: (item.isPinned ? Color.orange : (item.isCodeSnippet ? Color.cyan : Color.white)).opacity(0.3), radius: 4)
-                .padding(.top, 2)
-            
-            // Text Preview
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 9) {
+            Image(systemName: item.isCodeSnippet ? "curlybraces" : "text.alignleft")
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(V2Colors.ice.opacity(0.10)))
+                .foregroundStyle(V2Colors.ice1)
+
+            VStack(alignment: .leading, spacing: 3) {
                 Text(item.preview)
-                    .font(.system(size: 11, design: item.isCodeSnippet ? .monospaced : .default))
+                    .font(.system(size: 12, design: item.isCodeSnippet ? .monospaced : .default))
                     .lineLimit(2)
-                    .foregroundStyle(.white)
-                
-                HStack(spacing: 5) {
-                    Text(item.timestamp, style: .time)
-                        .font(.system(size: 9, design: .monospaced))
-                        .foregroundStyle(V2Colors.faint)
-                    
-                    if item.isCodeSnippet {
-                        V2Chip("Code", style: .ice)
-                    }
-                }
+                    .foregroundStyle(V2Colors.milk)
+                Text(item.timestamp, style: .time)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(V2Colors.dim)
             }
-            
-            Spacer()
-            
-            // 1-Click AI actions & Quick buttons
-            HStack(spacing: 5) {
-                if item.isCodeSnippet {
-                    Button(action: {
-                        QuickAIEngine.shared.executeAction(.explain, on: item.content)
-                    }) {
-                        HStack(spacing: 2) {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 8))
-                            Text(loc("Explain", "Объяснить"))
-                                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+
+            Spacer(minLength: 6)
+            HStack(spacing: 6) {
+                Menu {
+                    ForEach([AIActionType.explain, .summarize, .translate, .fix]) { action in
+                        Button { QuickAIEngine.shared.executeAction(action, on: item.content) } label: {
+                            Label(action.localizedTitle, systemImage: action.icon)
                         }
-                        .padding(.vertical, 3)
-                        .padding(.horizontal, 6)
-                        .background(V2Colors.ice.opacity(0.16))
+                    }
+                } label: {
+                    Label(loc("AI", "ИИ"), systemImage: "sparkles")
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(V2Colors.ice1)
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help(loc("Explain this code with AI", "Объяснить этот код с помощью AI"))
-                } else {
-                    Button(action: {
-                        QuickAIEngine.shared.executeAction(.summarize, on: item.content)
-                    }) {
-                        HStack(spacing: 2) {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 8))
-                            Text(loc("Summary", "Саммари"))
-                                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                        }
-                        .padding(.vertical, 3)
-                        .padding(.horizontal, 6)
-                        .background(Color.white.opacity(0.08))
-                        .foregroundStyle(V2Colors.milk)
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help(loc("Summarize text with AI", "Сделать саммари текста"))
-                    
-                    Button(action: {
-                        QuickAIEngine.shared.executeAction(.translate, on: item.content)
-                    }) {
-                        Text("RU↔EN")
-                            .font(.system(size: 8, weight: .bold, design: .monospaced))
-                            .padding(.vertical, 3)
-                            .padding(.horizontal, 5)
-                            .background(Color.white.opacity(0.06))
-                            .foregroundStyle(V2Colors.dim)
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .help(loc("Quick RU ↔ EN translation", "Быстрый перевод RU ↔ EN"))
                 }
-                
-                // Save to Apple Notes
-                Button(action: {
-                    let firstLine = item.content.components(separatedBy: .newlines).first ?? loc("Note", "Заметка")
-                    let title = String(firstLine.prefix(45))
-                    AppleNotesManager.shared.createNote(title: title, content: item.content)
-                }) {
-                    Image(systemName: "note.text.badge.plus")
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(V2Colors.amber)
-                        .padding(4)
-                        .background(Circle().fill(V2Colors.amber.opacity(0.12)))
+                .menuStyle(.borderlessButton).fixedSize()
+                .help(loc("Send this item to your AI provider", "Отправить эту запись вашему ИИ-провайдеру"))
+
+                actionButton("note.text.badge.plus", loc("Save to Notes", "Сохранить в Заметки")) {
+                    let first = item.content.prefix(45).prefix { !$0.isNewline }
+                    AppleNotesManager.shared.createNote(title: String(first), content: item.content)
                 }
-                .buttonStyle(.plain)
-                .help(loc("Save snippet to macOS Notes", "Сохранить сниппет в Заметки macOS"))
-                
-                Button(action: {
+                actionButton(item.isPinned ? "pin.fill" : "pin",
+                             item.isPinned ? loc("Unpin", "Открепить") : loc("Pin", "Закрепить"),
+                             highlighted: item.isPinned) {
                     manager.togglePin(item: item)
-                }) {
-                    Image(systemName: item.isPinned ? "pin.slash" : "pin")
-                        .font(.system(size: 10))
-                        .foregroundStyle(item.isPinned ? V2Colors.amber : V2Colors.faint)
-                        .padding(4)
-                        .background(Circle().fill(item.isPinned ? V2Colors.amber.opacity(0.15) : Color.white.opacity(0.04)))
                 }
-                .buttonStyle(.plain)
-                
-                Button(action: {
-                    manager.copyToPasteboard(item: item)
-                    copiedId = item.id
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                        if copiedId == item.id {
-                            copiedId = nil
+                V2GlassButton(title: copiedId == item.id ? loc("Copied", "Готово") : loc("Copy", "Копировать"),
+                              icon: copiedId == item.id ? "checkmark" : "doc.on.doc") {
+                    if manager.copyToPasteboard(item: item) {
+                        copiedId = item.id
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                            if copiedId == item.id { copiedId = nil }
                         }
                     }
-                }) {
-                    Text(copiedId == item.id ? loc("Copied!", "Скопировано!") : loc("Copy", "Копировать"))
-                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(copiedId == item.id ? Color.green : V2Colors.milk)
-                        .padding(.vertical, 3)
-                        .padding(.horizontal, 7)
-                        .background(Color.white.opacity(copiedId == item.id ? 0.2 : 0.08))
-                        .clipShape(RoundedRectangle(cornerRadius: 5))
                 }
-                .buttonStyle(.plain)
-                
-                Button(action: {
-                    withAnimation {
-                        manager.remove(item: item)
-                    }
-                }) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 10))
-                        .foregroundStyle(V2Colors.faint)
-                        .padding(4)
-                }
-                .buttonStyle(.plain)
+                actionButton("xmark", loc("Remove", "Убрать")) { manager.remove(item: item) }
             }
-            .opacity(isHovered || item.isPinned || copiedId == item.id ? 1.0 : 0.35)
+            .fixedSize()
         }
-        .padding(.vertical, 7)
-        .padding(.horizontal, 10)
-        .heroGlassCard(cornerRadius: 10, isHovered: isHovered)
+        .padding(.vertical, 8).padding(.horizontal, 10)
+        .heroGlassCard(cornerRadius: 12, isHovered: isHovered)
         .onHover { isHovered = $0 }
+    }
+
+    private func actionButton(_ symbol: String, _ title: String, highlighted: Bool = false,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .medium))
+                .foregroundStyle(highlighted ? V2Colors.amber : V2Colors.dim)
+                .frame(width: 25, height: 25)
+                .background(Circle().fill(Color.white.opacity(0.06)))
+        }
+        .buttonStyle(.plain).help(title).accessibilityLabel(title)
     }
 }

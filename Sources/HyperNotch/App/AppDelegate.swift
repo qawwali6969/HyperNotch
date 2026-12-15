@@ -96,68 +96,67 @@ class NotchWindow: NSPanel, NSDraggingDestination {
     
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown {
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            let isCmd = flags.contains(.command)
-            let isCtrl = flags.contains(.control)
-            
-            if isCmd || isCtrl {
-                if let chars = event.charactersIgnoringModifiers?.lowercased(), let key = chars.first {
-                    switch key {
-                    case "a":
-                        if let text = self.firstResponder as? NSText {
-                            text.selectAll(nil)
-                            return
-                        }
-                        if let responder = self.firstResponder, responder.tryToPerform(#selector(NSText.selectAll(_:)), with: nil) {
-                            return
-                        }
-                        if NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: self) {
-                            return
-                        }
-                    case "c":
-                        if let text = self.firstResponder as? NSText {
-                            text.copy(nil)
-                            return
-                        }
-                        if let responder = self.firstResponder, responder.tryToPerform(#selector(NSText.copy(_:)), with: nil) {
-                            return
-                        }
-                        if NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: self) {
-                            return
-                        }
-                    case "v":
-                        if let text = self.firstResponder as? NSText {
-                            text.paste(nil)
-                            return
-                        }
-                        if let responder = self.firstResponder, responder.tryToPerform(#selector(NSText.paste(_:)), with: nil) {
-                            return
-                        }
-                        if NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: self) {
-                            return
-                        }
-                    case "x":
-                        if let text = self.firstResponder as? NSText {
-                            text.cut(nil)
-                            return
-                        }
-                        if let responder = self.firstResponder, responder.tryToPerform(#selector(NSText.cut(_:)), with: nil) {
-                            return
-                        }
-                        if NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: self) {
-                            return
-                        }
-                    case "z":
-                        let sel = flags.contains(.shift) ? Selector(("redo:")) : Selector(("undo:"))
-                        if let responder = self.firstResponder, responder.tryToPerform(sel, with: nil) {
-                            return
-                        }
-                        if NSApp.sendAction(sel, to: nil, from: self) {
-                            return
-                        }
-                    default:
-                        break
+            if NotchStateCoordinator.shared.handleShortcut(event) { return }
+            let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            // Preserve native editing commands (e.g. ^A) and leave unrelated
+            // shortcuts such as ⌥⌘V and ⇧⌘C to the responder chain.
+            if let key = event.charactersIgnoringModifiers?.lowercased().first,
+               flags == .command || (flags == [.command, .shift] && (key == "z" || key == "я")) {
+                switch key {
+                case "a", "ф":
+                    if let text = self.firstResponder as? NSText {
+                        text.selectAll(nil)
+                        return
                     }
+                    if let responder = self.firstResponder, responder.tryToPerform(#selector(NSText.selectAll(_:)), with: nil) {
+                        return
+                    }
+                    if NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: self) {
+                        return
+                    }
+                case "c", "с":
+                    if let text = self.firstResponder as? NSText {
+                        text.copy(nil)
+                        return
+                    }
+                    if let responder = self.firstResponder, responder.tryToPerform(#selector(NSText.copy(_:)), with: nil) {
+                        return
+                    }
+                    if NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: self) {
+                        return
+                    }
+                case "v", "м":
+                    if let text = self.firstResponder as? NSText {
+                        text.paste(nil)
+                        return
+                    }
+                    if let responder = self.firstResponder, responder.tryToPerform(#selector(NSText.paste(_:)), with: nil) {
+                        return
+                    }
+                    if NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: self) {
+                        return
+                    }
+                case "x", "ч":
+                    if let text = self.firstResponder as? NSText {
+                        text.cut(nil)
+                        return
+                    }
+                    if let responder = self.firstResponder, responder.tryToPerform(#selector(NSText.cut(_:)), with: nil) {
+                        return
+                    }
+                    if NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: self) {
+                        return
+                    }
+                case "z", "я":
+                    let sel = flags.contains(.shift) ? Selector(("redo:")) : Selector(("undo:"))
+                    if let responder = self.firstResponder, responder.tryToPerform(sel, with: nil) {
+                        return
+                    }
+                    if NSApp.sendAction(sel, to: nil, from: self) {
+                        return
+                    }
+                default:
+                    break
                 }
             }
         }

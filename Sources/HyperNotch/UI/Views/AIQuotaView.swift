@@ -47,7 +47,8 @@ struct AIQuotaView: View {
             // V2 Module Header
             V2ModuleHeader(
                 tab: .aiQuota,
-                statusText: "\(tracker.activeQuotas.count) \(loc("PROVIDERS", "ПРОВАЙДЕРОВ")) · \(loc("ACTIVE", "АКТИВНО"))"
+                statusText: tracker.isRefreshing ? loc("Refreshing…", "Обновление…")
+                    : loc("Providers: \(tracker.activeQuotas.count)", "Провайдеры: \(tracker.activeQuotas.count)")
             ) {
                 V2GlassButton(
                     title: isManaging ? loc("Done", "Готово") : loc("Add", "Добавить"),
@@ -64,21 +65,10 @@ struct AIQuotaView: View {
                     }
                 }
                 
-                Button(action: {
-                    Task {
-                        await tracker.refreshAll()
-                    }
-                }) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 9.5))
-                        .rotationEffect(.degrees(tracker.isRefreshing ? 360 : 0))
-                        .animation(tracker.isRefreshing ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: tracker.isRefreshing)
-                        .foregroundStyle(V2Colors.dim)
-                        .frame(width: 20, height: 20)
-                        .background(Color.white.opacity(0.04))
-                        .clipShape(Circle())
+                OrbitalIconButton(symbol: "arrow.clockwise", title: loc("Refresh quotas", "Обновить квоты")) {
+                    Task { await tracker.refreshAll() }
                 }
-                .buttonStyle(.plain)
+                .disabled(tracker.isRefreshing)
             }
             
             // Content
@@ -90,7 +80,10 @@ struct AIQuotaView: View {
                 })
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             } else {
-                if tracker.activeQuotas.isEmpty {
+                if tracker.activeQuotas.isEmpty && tracker.isRefreshing {
+                    ProgressView(loc("Checking providers…", "Проверка провайдеров…"))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if tracker.activeQuotas.isEmpty {
                     emptyStateView
                 } else {
                     quotaListView
@@ -101,17 +94,18 @@ struct AIQuotaView: View {
     
     private var emptyStateView: some View {
         VStack(spacing: 8) {
-            Image(systemName: "slider.horizontal.3")
-                .font(.system(size: 26))
-                .foregroundStyle(.white)
-                .shadow(color: .white.opacity(0.3), radius: 6)
+            Image(systemName: "gauge.with.dots.needle.67percent")
+                .font(.system(size: 28, weight: .medium))
+                .foregroundStyle(V2Colors.ice1)
+                .frame(width: 52, height: 52)
+                .background(V2Colors.ice.opacity(0.08), in: .circle)
             
             Text(loc("No AI providers connected", "Нет подключенных нейросетей"))
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
             
             Text(loc("Connect Gemini, Claude, Codex, Grok, Z.ai or custom proxy endpoints", "Подключите Gemini, Claude, Codex, Grok, Z.ai или кастомный провайдер (Jev, прокси)"))
-                .font(.system(size: 9, design: .monospaced))
+                .font(.system(size: 11.5, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
@@ -136,7 +130,7 @@ struct AIQuotaView: View {
     }
     
     private var quotaListView: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal) {
             HStack(spacing: 10) {
                 ForEach(tracker.activeQuotas) { quota in
                     QuotaCard(quota: quota)
@@ -153,10 +147,10 @@ struct AIQuotaView: View {
                             .font(.system(size: 18))
                             .foregroundStyle(.white.opacity(0.7))
                         Text(loc("Add", "Добавить"))
-                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                             .foregroundStyle(.white.opacity(0.8))
                     }
-                    .frame(width: 80, height: 168)
+                    .frame(width: 90, height: 187)
                     .heroGlassCard(cornerRadius: 13)
                 }
                 .buttonStyle(.plain)
@@ -179,7 +173,7 @@ struct AIProviderManagerView: View {
     var body: some View {
         VStack(spacing: 8) {
             // Preset Selection Bar
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal) {
                 HStack(spacing: 6) {
                     ForEach(AIPresetType.allCases) { preset in
                         let isSelected = selectedTab == preset
@@ -190,9 +184,9 @@ struct AIProviderManagerView: View {
                         }) {
                             HStack(spacing: 4) {
                                 Image(systemName: preset.icon)
-                                    .font(.system(size: 8.5))
+                                    .font(.system(size: 11))
                                 Text(preset.localizedTitle)
-                                    .font(.system(size: 9, weight: isSelected ? .bold : .medium, design: .monospaced))
+                                    .font(.system(size: 11.5, weight: isSelected ? .bold : .medium, design: .monospaced))
                             }
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
@@ -216,142 +210,142 @@ struct AIProviderManagerView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     switch selectedTab {
                     case .gemini:
-                        Toggle("Включить Google Gemini", isOn: $tracker.enableGemini)
+                        Toggle(loc("Enable Google Gemini", "Включить Google Gemini"), isOn: $tracker.enableGemini)
                             .toggleStyle(.checkbox)
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                         
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Google AI Studio API Key (AIzaSy...):")
-                                .font(.system(size: 8.5, design: .monospaced))
+                                .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.secondary)
                             SecureField("AIzaSy...", text: $tracker.geminiApiKey)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 9.5, design: .monospaced))
+                                .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.white)
                                 .padding(5)
                                 .heroInputBox(cornerRadius: 6)
                         }
-                        Text("Автоматически отслеживает дневную квоту Google AI Studio и сброс по вашему часовому поясу.")
-                            .font(.system(size: 8, design: .monospaced))
+                        Text(loc("The API verifies your key. Quota windows require data from Antigravity.", "API проверяет ключ. Данные о квотах поступают из Antigravity."))
+                            .font(.system(size: 11.5, design: .monospaced))
                             .foregroundStyle(.secondary)
                         
                     case .claude:
-                        Toggle("Включить Claude", isOn: $tracker.enableClaude)
+                        Toggle(loc("Enable Claude", "Включить Claude"), isOn: $tracker.enableClaude)
                             .toggleStyle(.checkbox)
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                         
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Сессионный токен (опционально, если не используется Claude Code CLI):")
-                                .font(.system(size: 8.5, design: .monospaced))
+                            Text(loc("Session token (optional, saved only):", "Сессионный токен (необязательно, только хранение):"))
+                                .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.secondary)
                             SecureField("sessionKey...", text: $tracker.claudeSessionToken)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 9.5, design: .monospaced))
+                                .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.white)
                                 .padding(5)
                                 .heroInputBox(cornerRadius: 6)
                         }
-                        Text("Если запущен 'claude' CLI, лимит 5-часового окна подхватывается автоматически из кэша.")
-                            .font(.system(size: 8, design: .monospaced))
+                        Text(loc("Usage comes from local Claude Code or Antigravity data, when available.", "Данные о расходе берутся из локального кеша Claude Code или Antigravity, если они есть."))
+                            .font(.system(size: 11.5, design: .monospaced))
                             .foregroundStyle(.secondary)
                         
                     case .codex:
-                        Toggle("Включить Codex / OpenAI", isOn: $tracker.enableCodex)
+                        Toggle(loc("Enable Codex / OpenAI", "Включить Codex / OpenAI"), isOn: $tracker.enableCodex)
                             .toggleStyle(.checkbox)
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                         
                         VStack(alignment: .leading, spacing: 3) {
                             Text("OpenAI API Key (sk-...):")
-                                .font(.system(size: 8.5, design: .monospaced))
+                                .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.secondary)
                             SecureField("sk-...", text: $tracker.codexApiKey)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 9.5, design: .monospaced))
+                                .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.white)
                                 .padding(5)
                                 .heroInputBox(cornerRadius: 6)
                         }
                         
                     case .grok:
-                        Toggle("Включить Grok (xAI)", isOn: $tracker.enableGrok)
+                        Toggle(loc("Enable Grok (xAI)", "Включить Grok (xAI)"), isOn: $tracker.enableGrok)
                             .toggleStyle(.checkbox)
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                         
                         VStack(alignment: .leading, spacing: 3) {
                             Text("xAI API Key (xai-...):")
-                                .font(.system(size: 8.5, design: .monospaced))
+                                .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.secondary)
                             SecureField("xai-...", text: $tracker.grokApiKey)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 9.5, design: .monospaced))
+                                .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.white)
                                 .padding(5)
                                 .heroInputBox(cornerRadius: 6)
                         }
                         
                     case .zai:
-                        Toggle("Включить Z.ai (Zhipu / GLM)", isOn: $tracker.enableZai)
+                        Toggle(loc("Enable Z.ai (Zhipu / GLM)", "Включить Z.ai (Zhipu / GLM)"), isOn: $tracker.enableZai)
                             .toggleStyle(.checkbox)
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                         
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Z.ai API Key:")
-                                .font(.system(size: 8.5, design: .monospaced))
+                                .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.secondary)
                             SecureField("API Key...", text: $tracker.zaiApiKey)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 9.5, design: .monospaced))
+                                .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.white)
                                 .padding(5)
                                 .heroInputBox(cornerRadius: 6)
                         }
                         
                     case .openRouter:
-                        Toggle("Включить OpenRouter", isOn: $tracker.enableOpenRouter)
+                        Toggle(loc("Enable OpenRouter", "Включить OpenRouter"), isOn: $tracker.enableOpenRouter)
                             .toggleStyle(.checkbox)
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                         
                         VStack(alignment: .leading, spacing: 3) {
                             Text("OpenRouter API Key (sk-or-v1-...):")
-                                .font(.system(size: 8.5, design: .monospaced))
+                                .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.secondary)
                             SecureField("sk-or-v1-...", text: $tracker.openRouterApiKey)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 9.5, design: .monospaced))
+                                .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.white)
                                 .padding(5)
                                 .heroInputBox(cornerRadius: 6)
                         }
                         
                     case .deepSeek:
-                        Toggle("Включить DeepSeek", isOn: $tracker.enableDeepSeek)
+                        Toggle(loc("Enable DeepSeek", "Включить DeepSeek"), isOn: $tracker.enableDeepSeek)
                             .toggleStyle(.checkbox)
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                         
                         VStack(alignment: .leading, spacing: 3) {
                             Text("DeepSeek API Key (sk-...):")
-                                .font(.system(size: 8.5, design: .monospaced))
+                                .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.secondary)
                             SecureField("sk-...", text: $tracker.deepSeekApiKey)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 9.5, design: .monospaced))
+                                .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.white)
                                 .padding(5)
                                 .heroInputBox(cornerRadius: 6)
                         }
                         
                     case .ollama:
-                        Toggle("Включить Ollama Local", isOn: $tracker.enableOllama)
+                        Toggle(loc("Enable Ollama Local", "Включить Ollama Local"), isOn: $tracker.enableOllama)
                             .toggleStyle(.checkbox)
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                         
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Ollama Host URL:")
-                                .font(.system(size: 8.5, design: .monospaced))
+                                .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.secondary)
                             TextField("http://127.0.0.1:11434", text: $tracker.ollamaHost)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 9.5, design: .monospaced))
+                                .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(.white)
                                 .padding(5)
                                 .heroInputBox(cornerRadius: 6)
@@ -360,8 +354,8 @@ struct AIProviderManagerView: View {
                     case .custom:
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text("Кастомные провайдеры (Jev, прокси, Mistral и др.):")
-                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                Text(loc("Custom providers:", "Кастомные провайдеры (Jev, прокси, Mistral и др.):"))
+                                    .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                                     .foregroundStyle(.white)
                                 
                                 Spacer()
@@ -371,9 +365,9 @@ struct AIProviderManagerView: View {
                                 }) {
                                     HStack(spacing: 3) {
                                         Image(systemName: "plus")
-                                        Text("Добавить")
+                                        Text(loc("Add", "Добавить"))
                                     }
-                                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                                    .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2.5)
                                     .background(Color.white.opacity(0.12))
@@ -384,21 +378,21 @@ struct AIProviderManagerView: View {
                             }
                             
                             if tracker.customProviders.isEmpty {
-                                Text("Нажмите «Добавить», чтобы настроить любой OpenAI-совместимый эндпоинт.")
-                                    .font(.system(size: 8.5, design: .monospaced))
+                                Text(loc("Choose Add to set up an OpenAI-compatible endpoint.", "Нажмите «Добавить», чтобы настроить любой OpenAI-совместимый эндпоинт."))
+                                    .font(.system(size: 11.5, design: .monospaced))
                                     .foregroundStyle(.secondary)
                                     .padding(.vertical, 4)
                             } else {
                                 ForEach($tracker.customProviders) { $item in
                                     VStack(alignment: .leading, spacing: 4) {
                                         HStack(spacing: 6) {
-                                            Toggle("", isOn: $item.isEnabled)
+                                            Toggle(loc("Enable provider", "Включить провайдера"), isOn: $item.isEnabled)
                                                 .toggleStyle(.checkbox)
                                                 .labelsHidden()
                                             
-                                            TextField("Название (например, Jev)", text: $item.name)
+                                            TextField(loc("Name (e.g. Jev)", "Название (например, Jev)"), text: $item.name)
                                                 .textFieldStyle(.plain)
-                                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                                .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                                                 .foregroundStyle(.white)
                                                 .padding(3)
                                                 .heroInputBox(cornerRadius: 5)
@@ -410,26 +404,27 @@ struct AIProviderManagerView: View {
                                                 tracker.removeCustomProvider(id: item.id)
                                             }) {
                                                 Image(systemName: "trash")
-                                                    .font(.system(size: 8.5))
+                                                    .font(.system(size: 11))
                                                     .foregroundStyle(.red.opacity(0.8))
                                                     .padding(3)
                                                     .background(Color.red.opacity(0.12))
                                                     .clipShape(Circle())
                                             }
                                             .buttonStyle(.plain)
+                                            .accessibilityLabel(loc("Remove provider", "Удалить провайдера"))
                                         }
                                         
                                         HStack(spacing: 6) {
                                             TextField("Base URL (e.g. https://api.z.ai/v1)", text: $item.baseUrl)
                                                 .textFieldStyle(.plain)
-                                                .font(.system(size: 9, design: .monospaced))
+                                                .font(.system(size: 11.5, design: .monospaced))
                                                 .foregroundStyle(.white)
                                                 .padding(3)
                                                 .heroInputBox(cornerRadius: 5)
                                             
                                             SecureField("API Key", text: $item.apiKey)
                                                 .textFieldStyle(.plain)
-                                                .font(.system(size: 9, design: .monospaced))
+                                                .font(.system(size: 11.5, design: .monospaced))
                                                 .foregroundStyle(.white)
                                                 .padding(3)
                                                 .heroInputBox(cornerRadius: 5)
@@ -446,7 +441,7 @@ struct AIProviderManagerView: View {
                     // Action Buttons Row
                     HStack {
                         VibeInteractiveHoverButton(
-                            text: savedNotice ? "Сохранено!" : "Подключить и обновить",
+                            text: savedNotice ? loc("Checked", "Проверено") : loc("Connect & refresh", "Подключить и обновить"),
                             leadingIcon: savedNotice ? "checkmark" : "arrow.triangle.2.circlepath",
                             icon: "arrow.right",
                             fontSize: 9.5,
@@ -477,176 +472,123 @@ struct AIProviderManagerView: View {
     }
 }
 
-// MARK: - Quota Window Row
+// MARK: - Measured windows and provider status
+@MainActor
 struct QuotaWindowRow: View {
     let window: LLMQuotaWindow
-    
-    private var isCrit: Bool { window.effectiveRemaining <= 15 }
-    private var isWarn: Bool { window.effectiveRemaining > 15 && window.effectiveRemaining <= 35 }
-    
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(window.title)
-                    .font(.system(size: 9.5, weight: .bold))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .lineLimit(2)
                     .foregroundStyle(V2Colors.dim)
-                
-                Spacer()
-                
+                    .help(window.title)
+                Spacer(minLength: 0)
                 Text(window.usageText)
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    .foregroundStyle(isCrit ? V2Colors.red : (isWarn ? V2Colors.amber : V2Colors.ice1))
-            }
-            
-            V2Gauge(
-                progress: window.effectiveRemaining / 100.0,
-                isWarning: isWarn,
-                isCritical: isCrit
-            )
-            
-            if let resetDesc = window.resetDescription {
-                Text(resetDesc.uppercased())
-                    .font(.system(size: 8, design: .monospaced))
-                    .foregroundStyle(V2Colors.faint)
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(V2Colors.milk)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .help(window.usageText)
+                    .layoutPriority(1)
+            }
+            if let remaining = window.effectiveRemaining {
+                V2Gauge(progress: remaining / 100, isWarning: remaining <= 35, isCritical: remaining <= 15)
+                    .help(loc("Remaining: \(Int(remaining))%", "Осталось: \(Int(remaining))%"))
+            }
+            if let date = window.resetDate {
+                Text(loc("Reset: ", "Сброс: ") + date.formatted(date: .abbreviated, time: .shortened))
+                    .font(.system(size: 11))
+                    .foregroundStyle(V2Colors.dim)
+            } else if let detail = window.resetDescription {
+                Text(detail).font(.system(size: 11)).foregroundStyle(V2Colors.dim)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 3)
     }
 }
 
-// MARK: - Quota Card
+@MainActor
 struct QuotaCard: View {
     let quota: LLMQuotaInfo
-    @ObservedObject var tracker = LLMTrackerManager.shared
-    
-    private var isAlarmSet: Bool {
-        tracker.isAlarmSet(for: quota.providerName)
+    @ObservedObject private var tracker = LLMTrackerManager.shared
+
+    private var name: String { quota.providerName }
+    private var alarmDate: Date? { tracker.activeAlarms[name].flatMap { $0 > Date() ? $0 : nil } }
+    private var pending: Bool { tracker.schedulingAlarms.contains(name) }
+    private var status: (String, V2ChipStyle) {
+        if quota.isError { return (loc("Error", "Ошибка"), .crit) }
+        guard let lowest = quota.effectiveLowestRemaining else { return (loc("Info", "Сведения"), .dim) }
+        if lowest <= 15 { return (loc("Critical", "Предел"), .crit) }
+        if lowest <= 35 { return (loc("Low", "Мало"), .warn) }
+        return (loc("Normal", "Норма"), .ice)
     }
-    
-    private var targetResetDate: Date {
-        let candidateDates = quota.windows.compactMap { $0.resetDate }.filter { $0 > Date() }
-        if let earliest = candidateDates.min() {
-            return earliest
-        }
-        if let qDate = quota.resetDate, qDate > Date() {
-            return qDate
-        }
-        if let qDate = quota.resetDate {
-            var advanced = qDate
-            while advanced <= Date() {
-                advanced = advanced.addingTimeInterval(3600 * 5)
-            }
-            return advanced
-        }
-        return Date().addingTimeInterval(3600 * 3)
-    }
-    
-    private var alarmTimeString: String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm"
-        return fmt.string(from: targetResetDate)
-    }
-    
-    private var statusChip: (String, V2ChipStyle) {
-        if quota.isError {
-            return ("Ошибка", .crit)
-        }
-        if let lowest = quota.windows.map({ $0.effectiveRemaining }).min() {
-            if lowest <= 15 { return ("Предел", .crit) }
-            if lowest <= 35 { return ("Внимание", .warn) }
-        }
-        return ("Норма", .ice)
-    }
-    
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            // Card Header
-            HStack(spacing: 5) {
-                Text(quota.providerName)
-                    .font(.system(size: 11, weight: .bold))
-                    .lineLimit(1)
-                    .foregroundStyle(V2Colors.milk)
-                
-                Text(quota.planName)
-                    .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1.5)
-                    .background(Color.white.opacity(0.06))
-                    .foregroundStyle(V2Colors.dim)
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1))
-                
-                Spacer(minLength: 4)
-                
-                V2Chip(statusChip.0, style: statusChip.1)
-            }
-            
-            if quota.isError {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "xmark.circle")
-                            .font(.system(size: 9))
-                            .foregroundStyle(V2Colors.red)
-                        Text(quota.resetTimeDescription)
-                            .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(V2Colors.red)
-                    }
-                    Text(quota.detailText)
-                        .font(.system(size: 8.5, design: .monospaced))
-                        .foregroundStyle(V2Colors.faint)
-                }
-                .padding(6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(V2Colors.red.opacity(0.08))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-            } else if !quota.windows.isEmpty {
-                VStack(spacing: 4) {
-                    ForEach(quota.windows) { window in
-                        QuotaWindowRow(window: window)
-                    }
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "clock.arrow.circlepath")
-                            .font(.system(size: 9))
-                            .foregroundStyle(V2Colors.ice1)
-                        Text(quota.resetTimeDescription)
-                            .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(V2Colors.milk)
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(Color.white.opacity(0.04))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                }
-            }
-            
-            Spacer(minLength: 0)
-            
-            // Card Footer
             HStack {
-                Text("КЛЮЧ · KEYCHAIN")
-                    .font(.system(size: 7.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(V2Colors.faint)
-                
-                Spacer()
-                
-                if !quota.isError {
-                    V2GlassButton(
-                        title: isAlarmSet ? "Стоит · \(alarmTimeString)" : "Будильник \(alarmTimeString)",
-                        icon: isAlarmSet ? "checkmark" : "alarm.fill",
-                        isKey: isAlarmSet
-                    ) {
-                        tracker.toggleAlarmForReset(quota: quota, targetResetDate: targetResetDate)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.system(size: 14, weight: .semibold)).foregroundStyle(V2Colors.milk)
+                    Text(quota.planName).font(.system(size: 11)).foregroundStyle(V2Colors.dim)
+                }
+                .lineLimit(1)
+                .help("\(name) · \(quota.planName)")
+                Spacer(minLength: 2)
+                V2Chip(status.0, style: status.1)
+            }
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    if quota.windows.isEmpty || quota.isError {
+                        Text(quota.resetTimeDescription)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(quota.isError ? V2Colors.red : V2Colors.milk)
+                        Text(quota.detailText)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(V2Colors.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        ForEach(quota.windows) { window in QuotaWindowRow(window: window) }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            if let message = tracker.alarmErrors[name] {
+                Text(message).foregroundStyle(V2Colors.amber)
+                    .font(.system(size: 11))
+                    .lineLimit(2).help(message)
+            }
+            reminder
         }
-        .padding(9)
-        .frame(width: 215, height: 168)
-        .heroGlassCard(cornerRadius: 13)
+        .padding(12)
+        .frame(width: 249, height: 187)
+        .heroGlassCard(cornerRadius: 15)
+    }
+
+    @ViewBuilder private var reminder: some View {
+        if pending {
+            HStack {
+                ProgressView().controlSize(.small)
+                Text(loc("Scheduling…", "Установка…")).font(.system(size: 11.5))
+            }
+        } else if let date = alarmDate ?? quota.nextReportedReset {
+            let scheduled = alarmDate != nil
+            HStack {
+                Label(date.formatted(date: .omitted, time: .shortened), systemImage: scheduled ? "bell.fill" : "clock")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(scheduled ? V2Colors.lime : V2Colors.dim)
+                    .help(date.formatted())
+                Spacer(minLength: 1)
+                V2GlassButton(title: scheduled ? loc("Cancel alert", "Отменить") : loc("Notify me", "Напомнить"),
+                              icon: scheduled ? "bell.slash" : "bell") {
+                    tracker.toggleAlarmForReset(quota: quota)
+                }
+            }
+        } else {
+            Text(loc("No upcoming reset reported", "Нет данных о следующем сбросе"))
+                .font(.system(size: 11)).foregroundStyle(V2Colors.faint)
+        }
     }
 }
-

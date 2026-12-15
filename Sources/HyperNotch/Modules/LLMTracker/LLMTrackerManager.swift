@@ -1,3 +1,4 @@
+import HyperNotchCore
 import SwiftUI
 import Foundation
 import AppKit
@@ -21,14 +22,12 @@ struct LLMQuotaWindow: Identifiable, Equatable {
     var resetDate: Date?
     var resetDescription: String?
     
-    var effectiveRemaining: Double {
-        if let rem = remainingPercent { return rem }
-        if let used = usedPercent { return max(0.0, 100.0 - used) }
-        return 100.0
+    var effectiveRemaining: Double? {
+        QuotaEvidence.remaining(used: usedPercent, remaining: remainingPercent)
     }
-    
+
     var statusColor: Color {
-        let rem = effectiveRemaining
+        guard let rem = effectiveRemaining else { return .secondary }
         if rem >= 30 {
             return .green
         } else if rem >= 15 {
@@ -51,7 +50,7 @@ struct LLMQuotaInfo: Identifiable, Equatable {
     
     var effectiveLowestRemaining: Double? {
         if windows.isEmpty { return nil }
-        return windows.map(\.effectiveRemaining).min()
+        return windows.compactMap(\.effectiveRemaining).min()
     }
     
     var utilizationPercent: Double? {
@@ -63,7 +62,7 @@ struct LLMQuotaInfo: Identifiable, Equatable {
     
     var statusColor: Color {
         if isError { return .red }
-        guard let rem = effectiveLowestRemaining else { return .green }
+        guard let rem = effectiveLowestRemaining else { return .secondary }
         if rem >= 30 {
             return .green
         } else if rem >= 15 {
@@ -73,6 +72,11 @@ struct LLMQuotaInfo: Identifiable, Equatable {
         }
     }
     
+    var nextReportedReset: Date? {
+        guard !isError else { return nil }
+        return QuotaEvidence.earliestReset(windows.compactMap(\.resetDate) + [resetDate].compactMap { $0 })
+    }
+
     var modelName: String {
         get { planName }
         set { planName = newValue }
@@ -169,7 +173,8 @@ class LLMTrackerManager: ObservableObject {
     @Published var ollamaQuota: LLMQuotaInfo? = nil
     
     @Published var isRefreshing: Bool = false
-    @Published var alarmSetItemId: UUID? = nil
+    @Published private(set) var alarmErrors: [String: String] = [:]
+    @Published private(set) var schedulingAlarms: Set<String> = []
     @Published var activeAlarms: [String: Date] = [:] {
         didSet {
             let encoded = activeAlarms.mapValues { $0.timeIntervalSince1970 }
@@ -200,17 +205,24 @@ class LLMTrackerManager: ObservableObject {
             self.customProviders = decoded
         }
         
-        if let saved = UserDefaults.standard.dictionary(forKey: "HyperNotchActiveAlarms") as? [String: Double] {
-            var restored: [String: Date] = [:]
-            for (k, v) in saved {
-                let d = Date(timeIntervalSince1970: v)
-                if d > Date() {
-                    restored[k] = d
+        // A stored preference alone cannot prove a notification is pending.
+        if Bundle.main.bundleIdentifier != nil,
+           let saved = UserDefaults.standard.dictionary(forKey: "HyperNotchActiveAlarms") as? [String: Double],
+           !saved.isEmpty {
+            Task { [weak self] in
+                let pending = await UNUserNotificationCenter.current().pendingNotificationRequests()
+                guard let self else { return }
+                let identifiers = Set(pending.map(\.identifier))
+                for (name, timestamp) in saved {
+                    let date = Date(timeIntervalSince1970: timestamp)
+                    if date > Date(), identifiers.contains("quota_alarm_\(name)"),
+                       self.activeAlarms[name] == nil, !self.schedulingAlarms.contains(name) {
+                        self.activeAlarms[name] = date
+                    }
                 }
             }
-            self.activeAlarms = restored
         }
-        
+
         startAutoRefresh()
         Task {
             await refreshAll()
@@ -269,80 +281,10 @@ class LLMTrackerManager: ObservableObject {
         }
     }
     
-    // MARK: - Timezone & Geo Localizer Helpers
-    static func nextMidnight(timeZoneId: String) -> Date {
-        var cal = Calendar(identifier: .gregorian)
-        if let zone = TimeZone(identifier: timeZoneId) {
-            cal.timeZone = zone
-            let now = Date()
-            let comp = cal.dateComponents([.year, .month, .day], from: now)
-            if let startOfToday = cal.date(from: comp),
-               let nextMidnight = cal.date(byAdding: .day, value: 1, to: startOfToday) {
-                return nextMidnight
-            }
-        }
-        return Date().addingTimeInterval(3600 * 6)
-    }
-    
-    static func nextMidnightPacificTime() -> Date {
-        return nextMidnight(timeZoneId: "America/Los_Angeles")
-    }
-    
     static func parseServerDate(_ value: Any?) -> Date? {
-        if let d = value as? Date { return d }
-        if let num = value as? Double {
-            if num > 1_000_000_000_000 {
-                return Date(timeIntervalSince1970: num / 1000.0)
-            } else if num > 1_000_000_000 {
-                return Date(timeIntervalSince1970: num)
-            }
-        }
-        if let num = value as? Int {
-            if num > 1_000_000_000_000 {
-                return Date(timeIntervalSince1970: Double(num) / 1000.0)
-            } else if num > 1_000_000_000 {
-                return Date(timeIntervalSince1970: Double(num))
-            }
-        }
-        guard let str = value as? String, !str.isEmpty else { return nil }
-        
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = iso.date(from: str) { return d }
-        iso.formatOptions = [.withInternetDateTime]
-        if let d = iso.date(from: str) { return d }
-        
-        let formats = [
-            "yyyy-MM-dd'T'HH:mm:ssZ",
-            "yyyy-MM-dd'T'HH:mm:ss.SSSZ",
-            "yyyy-MM-dd HH:mm:ss",
-            "HH:mm zzz",
-            "HH:mm"
-        ]
-        for fmt in formats {
-            let df = DateFormatter()
-            df.dateFormat = fmt
-            df.timeZone = TimeZone(secondsFromGMT: 0)
-            if let d = df.date(from: str) {
-                let comp = Calendar.current.dateComponents([.hour, .minute], from: d)
-                var todayComp = Calendar.current.dateComponents([.year, .month, .day], from: Date())
-                todayComp.hour = comp.hour
-                todayComp.minute = comp.minute
-                todayComp.second = 0
-                if let target = Calendar.current.date(from: todayComp) {
-                    return target > Date() ? target : target.addingTimeInterval(86400)
-                }
-                return d
-            }
-        }
-        
-        if str.lowercased().contains("pacific") || str.lowercased().contains("pt") {
-            return nextMidnight(timeZoneId: "America/Los_Angeles")
-        }
-        
-        return nil
+        QuotaEvidence.resetDate(value)
     }
-    
+
     static func formatCountdown(until date: Date) -> String {
         let diff = date.timeIntervalSinceNow
         if diff <= 0 { return "сейчас" }
@@ -406,119 +348,55 @@ class LLMTrackerManager: ObservableObject {
         }
     }
     
-    // MARK: - Clock & Alarm Integration
-    func isAlarmSet(for providerName: String) -> Bool {
-        guard let resetDate = activeAlarms[providerName] else { return false }
-        return resetDate > Date()
+    // MARK: - Local notifications. Never create calendar events or reminders implicitly.
+    func isAlarmSet(for name: String) -> Bool {
+        guard let date = activeAlarms[name] else { return false }
+        return date > Date()
     }
-    
-    func cancelAlarm(for quota: LLMQuotaInfo) {
-        activeAlarms.removeValue(forKey: quota.providerName)
+
+    func toggleAlarmForReset(quota: LLMQuotaInfo) {
+        let name = quota.providerName
+        let identifier = "quota_alarm_\(name)"
+        guard !schedulingAlarms.contains(name) else { return }
+        alarmErrors[name] = nil
+        guard Bundle.main.bundleIdentifier != nil else {
+            alarmErrors[name] = loc("Run the installed app to use notifications.", "Уведомления доступны в установленном приложении.")
+            return
+        }
         let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: ["quota_alarm_\(quota.providerName)"])
-        NSSound(named: "Bottle")?.play()
-    }
-    
-    func toggleAlarmForReset(quota: LLMQuotaInfo, targetResetDate: Date? = nil) {
-        if isAlarmSet(for: quota.providerName) {
-            cancelAlarm(for: quota)
-        } else {
-            setAlarmForReset(quota: quota, targetResetDate: targetResetDate)
+        if isAlarmSet(for: name) {
+            center.removePendingNotificationRequests(withIdentifiers: [identifier])
+            activeAlarms[name] = nil
+            return
+        }
+        guard let date = quota.nextReportedReset else { return }
+        schedulingAlarms.insert(name)
+        Task {
+            defer { schedulingAlarms.remove(name) }
+            do {
+                let allowed = try await center.requestAuthorization(options: [.alert, .sound])
+                guard allowed else {
+                    alarmErrors[name] = loc("Allow notifications in System Settings.", "Разрешите уведомления в настройках macOS.")
+                    return
+                }
+                let interval = date.timeIntervalSinceNow
+                guard interval >= 1 else {
+                    alarmErrors[name] = loc("Reset time passed. Refresh quotas.", "Время сброса прошло. Обновите квоты.")
+                    return
+                }
+                let content = UNMutableNotificationContent()
+                content.title = loc("Quota reminder", "Напоминание о квоте")
+                content.body = loc("\(name): check the reported reset.", "\(name): проверьте обновление лимита.")
+                content.sound = .default
+                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
+                try await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))
+                activeAlarms[name] = date
+            } catch {
+                alarmErrors[name] = loc("Couldn't schedule notification.", "Не удалось поставить уведомление.")
+            }
         }
     }
 
-    func setAlarmForReset(quota: LLMQuotaInfo, targetResetDate: Date? = nil) {
-        // Find earliest future resetDate among candidate windows or quota.resetDate
-        let candidateDates = quota.windows.compactMap { $0.resetDate }.filter { $0 > Date() }
-        let chosenDate: Date
-        if let specific = targetResetDate, specific > Date() {
-            chosenDate = specific
-        } else if let earliest = candidateDates.min() {
-            chosenDate = earliest
-        } else if let qDate = quota.resetDate, qDate > Date() {
-            chosenDate = qDate
-        } else {
-            // Default 3 hours if no explicit future date is found
-            chosenDate = Date().addingTimeInterval(3600 * 3)
-        }
-        
-        let localFormatter = DateFormatter()
-        localFormatter.timeZone = TimeZone.current
-        localFormatter.locale = Locale(identifier: "ru_RU")
-        localFormatter.dateFormat = "HH:mm"
-        let displayTimeStr = localFormatter.string(from: chosenDate)
-        
-        let diffSeconds = max(10, Int(chosenDate.timeIntervalSinceNow))
-        let alarmTitle = "Сброс лимита \(quota.providerName)"
-        
-        // 1. Audio and Visual feedback immediately in HyperNotch
-        NSSound(named: "Ping")?.play()
-        self.activeAlarms[quota.providerName] = chosenDate
-        self.alarmSetItemId = quota.id
-        
-        // 2. Schedule native local notification with critical alert
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
-            let content = UNMutableNotificationContent()
-            content.title = "⏰ \(alarmTitle)"
-            content.body = "Лимит квоты для \(quota.providerName) успешно сброшен (\(displayTimeStr))! Можно продолжать генерацию."
-            content.sound = .defaultCritical
-            
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(diffSeconds), repeats: false)
-            let request = UNNotificationRequest(
-                identifier: "quota_alarm_\(quota.providerName)",
-                content: content,
-                trigger: trigger
-            )
-            center.add(request)
-        }
-        
-        // 3. Create real Calendar Event with Sound Alarm in Apple Calendar (syncs to iPhone/Watch & rings sound at exact minute)
-        let calendarScript = """
-        tell application "Calendar"
-            try
-                set cal to first calendar whose writable is true
-                set eventStart to (current date) + \(diffSeconds)
-                set eventEnd to eventStart + (15 * 60)
-                set newEvent to make new event at end of events of cal with properties {summary:"\(alarmTitle) (\(displayTimeStr))", start date:eventStart, end date:eventEnd, description:"HyperNotch Quota Alarm"}
-                tell newEvent
-                    make new sound alarm at end of sound alarms with properties {trigger interval:0, sound name:"Basso"}
-                end tell
-            end try
-        end tell
-        """
-        
-        // 4. Native Reminders with Alert
-        let remindersScript = """
-        tell application "Reminders"
-            try
-                set targetList to default list
-                set alertDate to (current date) + \(diffSeconds)
-                make new reminder at targetList with properties {name:"\(alarmTitle) (\(displayTimeStr))", remind me date:alertDate}
-            end try
-        end tell
-        """
-        
-        // 5. System Notification Banner
-        let notifyScript = """
-        display notification "\(alarmTitle) — будильник и напоминание поставлены на \(displayTimeStr)" with title "HyperNotch" sound name "Glass"
-        """
-        
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            self?.executeAppleScript(calendarScript)
-            self?.executeAppleScript(remindersScript)
-            self?.executeAppleScript(notifyScript)
-        }
-    }
-    
-    nonisolated private func executeAppleScript(_ script: String) {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        proc.arguments = ["-e", script]
-        try? proc.run()
-        proc.waitUntilExit()
-    }
-    
     // MARK: - Custom Provider Management
     func addCustomProvider(name: String = "Jev / Custom AI", baseUrl: String = "https://api.openai.com/v1", apiKey: String = "") {
         let new = CustomLLMProvider(name: name, baseUrl: baseUrl, apiKey: apiKey, isEnabled: true)
@@ -559,60 +437,21 @@ class LLMTrackerManager: ObservableObject {
         do {
             let (_, response) = try await URLSession.shared.data(for: req)
             if let http = response as? HTTPURLResponse {
-                if http.statusCode == 200 {
-                    let resetDate = LLMTrackerManager.nextMidnightPacificTime()
-                    let resetText = LLMTrackerManager.formatLocalizedResetTime(date: resetDate)
-                    let window = LLMQuotaWindow(
-                        title: "Дневной лимит (RPD)",
-                        usedPercent: nil,
-                        usageText: "Полночь PT",
-                        resetDate: resetDate,
-                        resetDescription: resetText
-                    )
-                    self.codexQuota = LLMQuotaInfo(
-                        providerName: "Codex / OpenAI",
-                        planName: "OpenAI API",
-                        windows: [window],
-                        resetDate: resetDate,
-                        resetTimeDescription: resetText,
-                        detailText: "API подключен"
-                    )
-                    return
-                } else if http.statusCode == 401 {
-                    self.codexQuota = LLMQuotaInfo(
-                        providerName: "Codex / OpenAI",
-                        planName: "Ошибка ключа",
-                        windows: [],
-                        resetDate: nil,
-                        resetTimeDescription: "Неверный ключ",
-                        detailText: "Проверьте API ключ",
-                        isError: true
-                    )
-                    return
-                }
+                let connected = http.statusCode == 200
+                self.codexQuota = LLMQuotaInfo(
+                    providerName: "Codex / OpenAI", planName: "OpenAI API",
+                    resetTimeDescription: connected ? loc("API reachable", "API доступен") : "HTTP \(http.statusCode)",
+                    detailText: connected ? loc("Quota not reported by this API.", "Этот API не сообщает квоту.")
+                        : loc("Check the key or retry later.", "Проверьте ключ или повторите позже."),
+                    isError: !connected
+                )
+                return
             }
-        } catch {
-            self.codexQuota = LLMQuotaInfo(
-                providerName: "Codex / OpenAI",
-                planName: "Ошибка сети",
-                windows: [],
-                resetDate: nil,
-                resetTimeDescription: "Нет связи",
-                detailText: error.localizedDescription,
-                isError: true
-            )
-            return
-        }
-        
-        let resetDate = LLMTrackerManager.nextMidnightPacificTime()
-        let resetText = LLMTrackerManager.formatLocalizedResetTime(date: resetDate)
+        } catch { }
         self.codexQuota = LLMQuotaInfo(
-            providerName: "Codex / OpenAI",
-            planName: "OpenAI API",
-            windows: [LLMQuotaWindow(title: "Дневной лимит", usedPercent: nil, usageText: "Полночь PT", resetDate: resetDate, resetDescription: resetText)],
-            resetDate: resetDate,
-            resetTimeDescription: resetText,
-            detailText: "Ключ сохранен"
+            providerName: "Codex / OpenAI", planName: "OpenAI API",
+            resetTimeDescription: loc("No connection", "Нет связи"),
+            detailText: loc("Could not verify the API.", "Не удалось проверить API."), isError: true
         )
     }
     
@@ -620,7 +459,7 @@ class LLMTrackerManager: ObservableObject {
     private func checkClaude() async {
         // 1. Probe Antigravity Language Server for Claude and GPT models
         if let groups = await AntigravityProbe.probeLocalGroups(),
-           let claudeGroup = groups.first(where: { $0.displayName.localizedCaseInsensitiveContains("claude") || $0.displayName.localizedCaseInsensitiveContains("gpt") }) {
+           let claudeGroup = groups.first(where: { $0.displayName.localizedCaseInsensitiveContains("claude") }) {
             var parsedWindows: [LLMQuotaWindow] = []
             var earliestReset: Date? = nil
             
@@ -645,7 +484,7 @@ class LLMTrackerManager: ObservableObject {
             }
             
             parsedWindows.sort { w1, w2 in
-                if w1.title.contains("Five Hour") { return true }
+                if w1.title.contains("Five Hour") { return !w2.title.contains("Five Hour") }
                 if w2.title.contains("Five Hour") { return false }
                 return false
             }
@@ -702,23 +541,10 @@ class LLMTrackerManager: ObservableObject {
         
         let token = claudeSessionToken.trimmingCharacters(in: .whitespacesAndNewlines)
         if !token.isEmpty {
-            let defaultReset = Date().addingTimeInterval(3600 * 5)
-            let resetDesc = LLMTrackerManager.formatLocalizedResetTime(date: defaultReset)
-            let window = LLMQuotaWindow(
-                title: "Five Hour Limit Remaining",
-                usedPercent: nil,
-                remainingPercent: 100,
-                usageText: "Сессия активна",
-                resetDate: defaultReset,
-                resetDescription: resetDesc
-            )
             self.claudeQuota = LLMQuotaInfo(
-                providerName: "Claude",
-                planName: "Anthropic Session",
-                windows: [window],
-                resetDate: defaultReset,
-                resetTimeDescription: resetDesc,
-                detailText: "Токен сохранен"
+                providerName: "Claude", planName: "Anthropic Session",
+                resetTimeDescription: loc("Token saved", "Токен сохранён"),
+                detailText: loc("No usage data reported.", "Нет данных о расходе.")
             )
             return
         }
@@ -772,27 +598,12 @@ class LLMTrackerManager: ObservableObject {
                             for limit in limits {
                                 let unit = limit["unit"] as? Int ?? 0
                                 let number = limit["number"] as? Int ?? 1
-                                let usage = limit["usage"] as? Int ?? 0
-                                let currentValue = limit["currentValue"] as? Int ?? 0
-                                let remainingRaw = limit["remaining"] as? Int
-                                
-                                let remaining: Int
-                                if let r = remainingRaw {
-                                    remaining = r
-                                } else if usage > 0 {
-                                    remaining = max(0, usage - currentValue)
-                                } else {
-                                    remaining = 0
-                                }
-                                
-                                let remainingPercent: Double
-                                if usage > 0 {
-                                    remainingPercent = max(0.0, min(100.0, Double(remaining) / Double(usage) * 100.0))
-                                } else {
-                                    let rawPct = limit["percentage"] as? Double ?? 0.0
-                                    remainingPercent = max(0.0, min(100.0, 100.0 - rawPct))
-                                }
-                                
+                                guard let observed = QuotaEvidence.window(
+                                    limit: limit["usage"] as? Int, consumed: limit["currentValue"] as? Int,
+                                    remaining: limit["remaining"] as? Int, usedPercent: limit["percentage"] as? Double
+                                ) else { continue }
+                                let remainingPercent = observed.percent
+
                                 var windowTitle = "Limit"
                                 if unit == 3 || (unit == 5 && number == 300) {
                                     windowTitle = "Five Hour Limit Remaining"
@@ -816,7 +627,12 @@ class LLMTrackerManager: ObservableObject {
                                     }
                                 }
                                 
-                                let usageText = "\(remaining.formattedWithSeparator()) / \(usage.formattedWithSeparator())"
+                                let usageText: String
+                                if let remaining = observed.remaining, let usage = observed.limit {
+                                    usageText = "\(remaining.formattedWithSeparator()) / \(usage.formattedWithSeparator())"
+                                } else {
+                                    usageText = String(format: "%.0f%%", remainingPercent)
+                                }
                                 
                                 parsedWindows.append(LLMQuotaWindow(
                                     title: windowTitle,
@@ -831,7 +647,7 @@ class LLMTrackerManager: ObservableObject {
                         
                         // Sort: Five Hour first, then Weekly
                         parsedWindows.sort { w1, w2 in
-                            if w1.title.contains("Five Hour") { return true }
+                            if w1.title.contains("Five Hour") { return !w2.title.contains("Five Hour") }
                             if w2.title.contains("Five Hour") { return false }
                             return false
                         }
@@ -885,8 +701,8 @@ class LLMTrackerManager: ObservableObject {
             planName: "Coding Plan",
             windows: [],
             resetDate: nil,
-            resetTimeDescription: "Подключено",
-            detailText: "Ключ сохранен"
+            resetTimeDescription: loc("Not verified", "Нет подтверждения"),
+            detailText: loc("Usage unavailable.", "Нет данных о расходе."), isError: true
         )
     }
     
@@ -920,7 +736,7 @@ class LLMTrackerManager: ObservableObject {
             
             // Sort: Five Hour first, then Weekly
             parsedWindows.sort { w1, w2 in
-                if w1.title.contains("Five Hour") { return true }
+                if w1.title.contains("Five Hour") { return !w2.title.contains("Five Hour") }
                 if w2.title.contains("Five Hour") { return false }
                 return false
             }
@@ -966,65 +782,21 @@ class LLMTrackerManager: ObservableObject {
         do {
             let (_, response) = try await URLSession.shared.data(for: req)
             if let http = response as? HTTPURLResponse {
-                if http.statusCode == 200 {
-                    let resetDate = LLMTrackerManager.nextMidnight(timeZoneId: "America/Los_Angeles")
-                    let resetText = LLMTrackerManager.formatLocalizedResetTime(date: resetDate)
-                    
-                    let dayWindow = LLMQuotaWindow(
-                        title: "Daily Limit Remaining",
-                        usedPercent: 0,
-                        remainingPercent: 100,
-                        usageText: "1 500 RPD",
-                        resetDate: resetDate,
-                        resetDescription: resetText
-                    )
-                    
-                    self.geminiQuota = LLMQuotaInfo(
-                        providerName: "Gemini",
-                        planName: "Google AI Studio",
-                        windows: [dayWindow],
-                        resetDate: resetDate,
-                        resetTimeDescription: resetText,
-                        detailText: "AI Studio подключен"
-                    )
-                    return
-                } else if http.statusCode == 400 || http.statusCode == 403 {
-                    self.geminiQuota = LLMQuotaInfo(
-                        providerName: "Gemini",
-                        planName: "Ошибка ключа",
-                        windows: [],
-                        resetDate: nil,
-                        resetTimeDescription: "Неверный ключ",
-                        detailText: "Проверьте AI Studio ключ",
-                        isError: true
-                    )
-                    return
-                }
+                let connected = http.statusCode == 200
+                self.geminiQuota = LLMQuotaInfo(
+                    providerName: "Gemini", planName: "Google AI Studio",
+                    resetTimeDescription: connected ? loc("API reachable", "API доступен") : "HTTP \(http.statusCode)",
+                    detailText: connected ? loc("Quota not reported by this API.", "Этот API не сообщает квоту.")
+                        : loc("Check the key or retry later.", "Проверьте ключ или повторите позже."),
+                    isError: !connected
+                )
+                return
             }
-        } catch {
-            self.geminiQuota = LLMQuotaInfo(
-                providerName: "Gemini",
-                planName: "Сетевая ошибка",
-                windows: [],
-                resetDate: nil,
-                resetTimeDescription: "Нет связи",
-                detailText: error.localizedDescription,
-                isError: true
-            )
-            return
-        }
-        
-        let resetDate = LLMTrackerManager.nextMidnight(timeZoneId: "America/Los_Angeles")
-        let resetText = LLMTrackerManager.formatLocalizedResetTime(date: resetDate)
+        } catch { }
         self.geminiQuota = LLMQuotaInfo(
-            providerName: "Gemini",
-            planName: "Google AI Studio",
-            windows: [
-                LLMQuotaWindow(title: "Daily Limit Remaining", usedPercent: 0, remainingPercent: 100, usageText: "1 500 RPD", resetDate: resetDate, resetDescription: resetText)
-            ],
-            resetDate: resetDate,
-            resetTimeDescription: resetText,
-            detailText: "Ключ сохранен"
+            providerName: "Gemini", planName: "Google AI Studio",
+            resetTimeDescription: loc("No connection", "Нет связи"),
+            detailText: loc("Could not verify the API.", "Не удалось проверить API."), isError: true
         )
     }
     
@@ -1052,60 +824,21 @@ class LLMTrackerManager: ObservableObject {
         do {
             let (_, response) = try await URLSession.shared.data(for: req)
             if let http = response as? HTTPURLResponse {
-                if http.statusCode == 200 {
-                    let resetDate = LLMTrackerManager.nextMidnightPacificTime()
-                    let resetText = LLMTrackerManager.formatLocalizedResetTime(date: resetDate)
-                    let window = LLMQuotaWindow(
-                        title: "Дневной лимит",
-                        usedPercent: nil,
-                        usageText: "Полночь PT",
-                        resetDate: resetDate,
-                        resetDescription: resetText
-                    )
-                    self.grokQuota = LLMQuotaInfo(
-                        providerName: "Grok (xAI)",
-                        planName: "xAI API",
-                        windows: [window],
-                        resetDate: resetDate,
-                        resetTimeDescription: resetText,
-                        detailText: "API подключен"
-                    )
-                    return
-                } else if http.statusCode == 401 || http.statusCode == 403 {
-                    self.grokQuota = LLMQuotaInfo(
-                        providerName: "Grok (xAI)",
-                        planName: "Ошибка ключа",
-                        windows: [],
-                        resetDate: nil,
-                        resetTimeDescription: "Неверный ключ",
-                        detailText: "Проверьте xAI API ключ",
-                        isError: true
-                    )
-                    return
-                }
+                let connected = http.statusCode == 200
+                self.grokQuota = LLMQuotaInfo(
+                    providerName: "Grok (xAI)", planName: "xAI API",
+                    resetTimeDescription: connected ? loc("API reachable", "API доступен") : "HTTP \(http.statusCode)",
+                    detailText: connected ? loc("Quota not reported by this API.", "Этот API не сообщает квоту.")
+                        : loc("Check the key or retry later.", "Проверьте ключ или повторите позже."),
+                    isError: !connected
+                )
+                return
             }
-        } catch {
-            self.grokQuota = LLMQuotaInfo(
-                providerName: "Grok (xAI)",
-                planName: "Сетевая ошибка",
-                windows: [],
-                resetDate: nil,
-                resetTimeDescription: "Нет связи",
-                detailText: error.localizedDescription,
-                isError: true
-            )
-            return
-        }
-        
-        let resetDate = LLMTrackerManager.nextMidnightPacificTime()
-        let resetText = LLMTrackerManager.formatLocalizedResetTime(date: resetDate)
+        } catch { }
         self.grokQuota = LLMQuotaInfo(
-            providerName: "Grok (xAI)",
-            planName: "xAI API",
-            windows: [LLMQuotaWindow(title: "Дневной лимит", usedPercent: nil, usageText: "Полночь PT", resetDate: resetDate, resetDescription: resetText)],
-            resetDate: resetDate,
-            resetTimeDescription: resetText,
-            detailText: "Ключ сохранен"
+            providerName: "Grok (xAI)", planName: "xAI API",
+            resetTimeDescription: loc("No connection", "Нет связи"),
+            detailText: loc("Could not verify the API.", "Не удалось проверить API."), isError: true
         )
     }
     
@@ -1134,13 +867,19 @@ class LLMTrackerManager: ObservableObject {
             if let http = response as? HTTPURLResponse, http.statusCode == 200 {
                 if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let dataDict = json["data"] as? [String: Any] {
-                    let usage = (dataDict["usage"] as? Double) ?? 0.0
-                    let limit = (dataDict["limit"] as? Double) ?? 0.0
                     let label = (dataDict["label"] as? String) ?? "Key"
-                    
+                    guard let usage = dataDict["usage"] as? Double, usage >= 0,
+                          let limit = dataDict["limit"] as? Double, limit > 0 else {
+                        self.openRouterQuota = LLMQuotaInfo(
+                            providerName: "OpenRouter", planName: label,
+                            resetTimeDescription: loc("API reachable", "API доступен"),
+                            detailText: loc("No fixed credit limit reported.", "Лимит не указан.")
+                        )
+                        return
+                    }
                     let remaining = max(0, limit - usage)
                     let pct = limit > 0 ? min(100.0, (usage / limit) * 100.0) : 0.0
-                    let resetDate = LLMTrackerManager.nextMidnightPacificTime()
+                    let resetDate = QuotaEvidence.resetDate(dataDict["reset_at"])
                     
                     let window = LLMQuotaWindow(
                         title: "Баланс кредитов",
@@ -1209,13 +948,13 @@ class LLMTrackerManager: ObservableObject {
                 if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let isAvailable = json["is_available"] as? Bool, isAvailable,
                    let balanceInfos = json["balance_infos"] as? [[String: Any]],
-                   let first = balanceInfos.first {
-                    let totalBalance = (first["total_balance"] as? String) ?? "0"
-                    let currency = (first["currency"] as? String) ?? "USD"
+                   let first = balanceInfos.first,
+                   let totalBalance = first["total_balance"] as? String,
+                   let currency = first["currency"] as? String {
                     
                     let window = LLMQuotaWindow(
                         title: "Баланс аккаунта",
-                        usedPercent: 0,
+                        usedPercent: nil,
                         usageText: "\(totalBalance) \(currency)",
                         resetDate: nil,
                         resetDescription: "Пополняемый баланс"
@@ -1262,7 +1001,7 @@ class LLMTrackerManager: ObservableObject {
             if let http = response as? HTTPURLResponse, http.statusCode == 200 {
                 let window = LLMQuotaWindow(
                     title: "Локальный инференс",
-                    usedPercent: 0,
+                    usedPercent: nil,
                     usageText: "Без лимитов",
                     resetDate: nil,
                     resetDescription: "Запуск на устройстве"
@@ -1330,11 +1069,11 @@ class LLMTrackerManager: ObservableObject {
                     if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                         if let dataDict = json["data"] as? [String: Any],
                            let usage = dataDict["usage"] as? Double,
-                           let limit = dataDict["limit"] as? Double {
+                           let limit = dataDict["limit"] as? Double, limit > 0, usage >= 0 {
                             let remaining = max(0, limit - usage)
                             let pct = limit > 0 ? min(100.0, (usage / limit) * 100.0) : 0.0
-                            let resetDate = LLMTrackerManager.nextMidnightPacificTime()
-                            let resetText = LLMTrackerManager.formatLocalizedResetTime(date: resetDate)
+                            let resetDate = QuotaEvidence.resetDate(dataDict["reset_at"])
+                            let resetText = resetDate.map { LLMTrackerManager.formatLocalizedResetTime(date: $0) } ?? ""
                             let window = LLMQuotaWindow(
                                 title: "Баланс квоты",
                                 usedPercent: pct,
@@ -1353,22 +1092,10 @@ class LLMTrackerManager: ObservableObject {
                         }
                     }
                     
-                    let resetDate = LLMTrackerManager.nextMidnightPacificTime()
-                    let resetText = LLMTrackerManager.formatLocalizedResetTime(date: resetDate)
-                    let window = LLMQuotaWindow(
-                        title: "Статус квоты",
-                        usedPercent: 0,
-                        usageText: "Подключено",
-                        resetDate: resetDate,
-                        resetDescription: resetText
-                    )
                     return LLMQuotaInfo(
-                        providerName: provider.name,
-                        planName: "Custom Proxy",
-                        windows: [window],
-                        resetDate: resetDate,
-                        resetTimeDescription: "Онлайн",
-                        detailText: "Эндпоинт активен"
+                        providerName: provider.name, planName: "Custom API",
+                        resetTimeDescription: loc("API reachable", "API доступен"),
+                        detailText: loc("Quota not reported by this API.", "Этот API не сообщает квоту.")
                     )
                 } else if http.statusCode == 401 || http.statusCode == 403 {
                     return LLMQuotaInfo(

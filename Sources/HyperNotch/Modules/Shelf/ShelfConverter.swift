@@ -1,6 +1,5 @@
 import Foundation
-import AppKit
-import UniformTypeIdentifiers
+import HyperNotchCore
 
 enum ImageTargetFormat: String, CaseIterable {
     case webp = "WebP"
@@ -17,75 +16,52 @@ enum ImageTargetFormat: String, CaseIterable {
 }
 
 enum ShelfConverter {
-    /// Converts an image file to the specified target format
-    /// Returns the URL of the converted file, or nil if conversion failed
+    private static let cwebp = ["/opt/homebrew/bin/cwebp", "/usr/local/bin/cwebp"]
+        .first { FileManager.default.isExecutableFile(atPath: $0) }
+    static var supportsWebP: Bool { cwebp != nil }
+
+    /// Never convert in place, overwrite an earlier export, or silently substitute PNG for WebP.
     static func convertImage(at sourceURL: URL, to format: ImageTargetFormat) async -> URL? {
-        let destinationURL = sourceURL.deletingPathExtension()
-            .appendingPathExtension(format.fileExtension)
-        
-        // If target file already exists with same name, add a suffix
-        let finalURL: URL
-        if FileManager.default.fileExists(atPath: destinationURL.path) && destinationURL.path != sourceURL.path {
-            let uniqueName = sourceURL.deletingPathExtension().lastPathComponent + "_\(Int(Date().timeIntervalSince1970))"
-            finalURL = sourceURL.deletingLastPathComponent().appendingPathComponent(uniqueName).appendingPathExtension(format.fileExtension)
-        } else {
-            finalURL = destinationURL
-        }
-        
-        switch format {
-        case .webp:
-            return await convertToWebP(sourceURL: sourceURL, targetURL: finalURL)
-        case .png, .jpeg:
-            return await convertViaSips(sourceURL: sourceURL, targetURL: finalURL, format: format)
-        }
-    }
-    
-    /// Converts image using cwebp if available, or falls back to sips conversion
-    private static func convertToWebP(sourceURL: URL, targetURL: URL) async -> URL? {
-        let cwebpPaths = ["/opt/homebrew/bin/cwebp", "/usr/local/bin/cwebp"]
-        let cwebpPath = cwebpPaths.first { FileManager.default.fileExists(atPath: $0) }
-        
-        if let cwebp = cwebpPath {
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: cwebp)
-            proc.arguments = ["-q", "85", sourceURL.path, "-o", targetURL.path]
-            do {
-                try proc.run()
-                proc.waitUntilExit()
-                if proc.terminationStatus == 0 && FileManager.default.fileExists(atPath: targetURL.path) {
-                    return targetURL
-                }
-            } catch {
-                print("[ShelfConverter] cwebp failed: \(error)")
-            }
-        }
-        
-        // Fallback: convert via sips to PNG if cwebp is not available or failed
-        let pngFallback = sourceURL.deletingPathExtension().appendingPathExtension("png")
-        return await convertViaSips(sourceURL: sourceURL, targetURL: pngFallback, format: .png)
-    }
-    
-    /// Converts image using macOS built-in sips tool
-    private static func convertViaSips(sourceURL: URL, targetURL: URL, format: ImageTargetFormat) async -> URL? {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/sips")
-        let sipsFormat = format == .jpeg ? "jpeg" : "png"
-        proc.arguments = ["-s", "format", sipsFormat, sourceURL.path, "--out", targetURL.path]
+        guard sourceURL.isFileURL else { return nil }
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: false,
+                                   attributes: [.posixPermissions: 0o700])
+            defer { try? fm.removeItem(at: folder) }
+            let output = folder.appendingPathComponent("image").appendingPathExtension(format.fileExtension)
+            let proc = Process()
+            if format == .webp {
+                guard let cwebp else { return nil }
+                proc.executableURL = URL(fileURLWithPath: cwebp)
+                proc.arguments = ["-q", "85", sourceURL.path, "-o", output.path]
+            } else {
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/sips")
+                proc.arguments = ["-s", "format", format == .jpeg ? "jpeg" : "png", sourceURL.path, "--out", output.path]
+            }
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = FileHandle.nullDevice
             try proc.run()
             proc.waitUntilExit()
-            if proc.terminationStatus == 0 && FileManager.default.fileExists(atPath: targetURL.path) {
-                return targetURL
+            guard proc.terminationStatus == 0, fm.fileExists(atPath: output.path) else { return nil }
+            let base = sourceURL.deletingPathExtension().lastPathComponent
+            for suffix in 0..<1000 {
+                let name = suffix == 0 ? base : "\(base)-\(suffix)"
+                let target = sourceURL.deletingLastPathComponent()
+                    .appendingPathComponent(name).appendingPathExtension(format.fileExtension)
+                if fm.fileExists(atPath: target.path) { continue }
+                do {
+                    try fm.copyItem(at: output, to: target)
+                    return target
+                } catch CocoaError.fileWriteFileExists { continue }
             }
-        } catch {
-            print("[ShelfConverter] sips failed: \(error)")
-        }
+        } catch { return nil }
         return nil
     }
-    
+
     /// Generates a Data URI base64 string from an image file
     static func generateDataURI(for fileURL: URL) -> String? {
-        guard let data = try? Data(contentsOf: fileURL) else { return nil }
+        guard case .success(let data) = ShelfContext.read(fileURL, maximum: 12 * 1024 * 1024) else { return nil }
         let ext = fileURL.pathExtension.lowercased()
         let mimeType: String
         switch ext {
@@ -94,6 +70,8 @@ enum ShelfConverter {
         case "webp": mimeType = "image/webp"
         case "gif": mimeType = "image/gif"
         case "svg": mimeType = "image/svg+xml"
+        case "tif", "tiff": mimeType = "image/tiff"
+        case "bmp": mimeType = "image/bmp"
         case "heic": mimeType = "image/heic"
         default: mimeType = "application/octet-stream"
         }

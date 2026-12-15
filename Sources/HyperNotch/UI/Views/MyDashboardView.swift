@@ -1,489 +1,292 @@
 import SwiftUI
+import HyperNotchCore
 
+/// A service is configured in one place, never by typing into a live URL
+/// binding. The active service remains unchanged until Save.
+@MainActor
 struct MyDashboardView: View {
-    @ObservedObject var manager = DashboardManager.shared
-    @ObservedObject var localization = LocalizationManager.shared
-    @State private var isEditingConfig = false
-    @State private var isAddingSite = false
-    
-    // Config fields
-    @State private var editName = ""
-    @State private var editBaseUrl = ""
-    @State private var editLoginPath = ""
-    @State private var editApiPath = ""
-    
-    // New site fields
-    @State private var newName = ""
-    @State private var newBaseUrl = ""
-    @State private var newLoginPath = "/login"
-    @State private var newApiPath = "/api/admin/stats"
-    
-    var currentProfileName: String {
-        manager.profiles.first(where: { $0.id == manager.currentProfileId })?.name ?? loc("Dashboard", "Дашборд")
+    @ObservedObject private var manager = DashboardManager.shared
+    @ObservedObject private var localization = LocalizationManager.shared
+    @State private var draft: DashboardSiteProfile?
+    @State private var confirmRemoval = false
+    @State private var showManual = false
+    @State private var secret = ""
+
+    private var name: String {
+        manager.profiles.first { $0.id == manager.currentProfileId }?.name ?? loc("Dashboard", "Дашборд")
     }
-    
+
+    private var hint: String {
+        if let profile = draft { return profile.id.isEmpty ? loc("New service", "Новый сервис") : loc("Edit service", "Изменение сервиса") }
+        if manager.isLoading { return loc("Refreshing…", "Обновляю…") }
+        if let stamp = manager.lastUpdated {
+            let time = stamp.formatted(date: .omitted, time: .standard)
+            return loc("Updated at \(time)", "Обновлено в \(time)")
+        }
+        return loc("Service metrics", "Метрики сервиса")
+    }
+
     var body: some View {
         VStack(spacing: 8) {
-            // V2 Module Header
-            V2ModuleHeader(
-                tab: .myDashboard,
-                statusText: manager.lastUpdated != nil ? "ОБНОВЛЕНО · ИСТОЧНИКОВ \(manager.profiles.count)" : loc("DASHBOARD · TELEMETRY", "ДАШБОРД · ТЕЛЕМЕТРИЯ")
-            ) {
-                // Profile Switcher Menu
-                Menu {
-                    ForEach(manager.profiles) { p in
-                        Button(action: {
-                            manager.selectProfile(id: p.id)
-                        }) {
-                            HStack {
-                                Text(p.name)
-                                if p.id == manager.currentProfileId {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
+            V2ModuleHeader(tab: .myDashboard, statusText: hint) {
+                if draft == nil {
+                    profileMenu
+                    OrbitalIconButton(symbol: "plus", title: loc("New service", "Добавить сервис")) {
+                        draft = DashboardSiteProfile(id: "", name: "", baseUrl: "", loginPath: "/login", statsApiPath: "/api/admin/stats")
                     }
-                    Divider()
-                    Button(action: {
-                        newName = ""
-                        newBaseUrl = ""
-                        isAddingSite = true
-                    }) {
-                        Label(loc("Add new service...", "Добавить новый сервис..."), systemImage: "plus.circle")
+                    OrbitalIconButton(symbol: "slider.horizontal.3", title: loc("Edit service", "Настроить сервис")) {
+                        edit()
                     }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "flame.fill")
-                            .font(.system(size: 9))
-                            .foregroundStyle(V2Colors.amber)
-                        
-                        Text(currentProfileName)
-                            .font(.system(size: 9, weight: .bold, design: .monospaced))
-                            .foregroundStyle(V2Colors.milk)
-                        
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 7, weight: .bold))
-                            .foregroundStyle(V2Colors.faint)
+                    OrbitalIconButton(symbol: "arrow.clockwise", title: loc("Refresh metrics", "Обновить данные")) {
+                        Task { await manager.refreshRequested() }
                     }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Color.white.opacity(0.06))
-                    .clipShape(Capsule())
+                    .disabled(manager.isLoading || unconfigured)
+                } else {
+                    V2GlassButton(title: loc("Cancel", "Отмена"), icon: "xmark") { draft = nil }
                 }
-                .menuStyle(.borderlessButton)
-                
-                // Status Chip
-                V2Chip(
-                    manager.isOnline ? "Live API" : (manager.isLoggedIn ? loc("Active", "Сессия") : loc("Offline", "Офлайн")),
-                    style: manager.isOnline ? .ice : (manager.isLoggedIn ? .warn : .dim)
-                )
-                
-                // Config Toggle Button
-                V2GlassButton(
-                    title: isEditingConfig ? loc("Close", "Закрыть") : loc("Config", "Настройки"),
-                    icon: isEditingConfig ? "xmark" : "gearshape"
-                ) {
-                    if !isEditingConfig {
-                        editName = currentProfileName
-                        editBaseUrl = manager.baseUrl
-                        editLoginPath = manager.loginPath
-                        editApiPath = manager.statsApiPath
-                    }
-                    withAnimation(.spring) {
-                        isEditingConfig.toggle()
-                        isAddingSite = false
-                    }
-                }
-                
-                // Refresh Button
-                Button(action: {
-                    Task {
-                        await manager.fetchStats()
-                    }
-                }) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 9.5))
-                        .rotationEffect(.degrees(manager.isLoading ? 360 : 0))
-                        .animation(manager.isLoading ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: manager.isLoading)
-                        .foregroundStyle(V2Colors.dim)
-                        .frame(width: 20, height: 20)
-                        .background(Color.white.opacity(0.04))
-                        .clipShape(Circle())
-                }
-                .buttonStyle(.plain)
             }
-            
-            // Add Site Dialog
-            if isAddingSite {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(loc("ADD NEW SERVICE / WEBSITE", "ДОБАВЛЕНИЕ НОВОГО СЕРВИСА / САЙТА"))
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                    
-                    HStack(spacing: 8) {
-                        TextField(loc("Name (e.g. My SaaS)", "Название (например: Мой SaaS)"), text: $newName)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 10))
-                            .padding(5)
-                            .background(Color.white.opacity(0.08))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                        
-                        TextField("https://mysite.com", text: $newBaseUrl)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 10, design: .monospaced))
-                            .padding(5)
-                            .background(Color.white.opacity(0.08))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                        
-                        TextField("/login", text: $newLoginPath)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 10, design: .monospaced))
-                            .padding(5)
-                            .background(Color.white.opacity(0.08))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                            .frame(width: 80)
-                        
-                        TextField("/api/stats", text: $newApiPath)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 10, design: .monospaced))
-                            .padding(5)
-                            .background(Color.white.opacity(0.08))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                            .frame(width: 100)
-                        
-                        VibeInteractiveHoverButton(text: loc("Create", "Создать"), icon: "plus", fontSize: 10, horizontalPadding: 10, verticalPadding: 5, minHeight: 26) {
-                            manager.addNewProfile(name: newName, baseUrl: newBaseUrl, loginPath: newLoginPath, statsApiPath: newApiPath)
-                            isAddingSite = false
-                        }
-                        
-                        Button(loc("Cancel", "Отмена")) {
-                            isAddingSite = false
-                        }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.05)))
-                .padding(.horizontal, 16)
-            }
-            
-            // Inline Config Editor
-            if isEditingConfig {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(loc("Service URL:", "Адрес сервиса:"))
-                                .font(.system(size: 9, weight: .medium))
-                                .foregroundStyle(.secondary)
-                            TextField("https://example.com", text: $editBaseUrl)
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 10, design: .monospaced))
-                                .padding(5)
-                                .background(Color.white.opacity(0.08))
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                        }
-                        
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(loc("Login Page:", "Страница входа:"))
-                                .font(.system(size: 9, weight: .medium))
-                                .foregroundStyle(.secondary)
-                            TextField("/login", text: $editLoginPath)
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 10, design: .monospaced))
-                                .padding(5)
-                                .background(Color.white.opacity(0.08))
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                        }
-                        
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(loc("Stats API URL:", "Stats API URL:"))
-                                .font(.system(size: 9, weight: .medium))
-                                .foregroundStyle(.secondary)
-                            TextField("/api/admin/stats", text: $editApiPath)
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 10, design: .monospaced))
-                                .padding(5)
-                                .background(Color.white.opacity(0.08))
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                        }
-                        
-                        VibeInteractiveHoverButton(text: loc("Apply", "Применить"), icon: "checkmark", fontSize: 10, horizontalPadding: 10, verticalPadding: 5, minHeight: 26) {
-                            manager.baseUrl = editBaseUrl
-                            manager.loginPath = editLoginPath
-                            manager.statsApiPath = editApiPath
-                            
-                            // Update current profile in list
-                            if let idx = manager.profiles.firstIndex(where: { $0.id == manager.currentProfileId }) {
-                                manager.profiles[idx].baseUrl = editBaseUrl
-                                manager.profiles[idx].loginPath = editLoginPath
-                                manager.profiles[idx].statsApiPath = editApiPath
-                                manager.saveProfiles()
-                            }
-                            
-                            Task {
-                                await manager.fetchStats()
-                            }
-                            isEditingConfig = false
-                        }
-                        
-                        if manager.profiles.count > 1 {
-                            Button(action: {
-                                manager.removeProfile(id: manager.currentProfileId)
-                                isEditingConfig = false
-                            }) {
-                                Image(systemName: "trash")
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(.red)
-                                    .padding(6)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .padding(8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.05)))
-                .padding(.horizontal, 16)
-            }
-            
-            // Error notice
-            if let err = manager.errorMessage, !manager.isOnline {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.circle")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.orange)
-                    Text(err)
-                        .font(.system(size: 9, design: .monospaced))
-                        .foregroundStyle(.orange.opacity(0.9))
-                        .lineLimit(1)
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-            }
-            
-            // Auth State: If NOT logged in, show direct login card
-            if !manager.isLoggedIn {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .center, spacing: 10) {
-                        Image(systemName: "key.fill")
-                            .font(.system(size: 14))
-                            .foregroundStyle(.white)
-                            .shadow(color: .white.opacity(0.4), radius: 3)
-                        
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(loc("Log in to tracked service (\(currentProfileName))", "Авторизация на отслеживаемом сервисе (\(currentProfileName))"))
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(.white)
-                            Text(loc("To access dashboard metrics, log in to the site as an administrator:", "Для доступа к метрикам дашборда войдите на сайт под учетной записью администратора:"))
-                                .font(.system(size: 9))
-                                .foregroundStyle(.secondary)
-                        }
-                        
-                        Spacer()
-                    }
-                    
-                    HStack(spacing: 8) {
-                        // URL of service input
-                        HStack(spacing: 4) {
-                            Text(loc("Website:", "Сайт:"))
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(.secondary)
-                            
-                            TextField("https://example.com", text: $manager.baseUrl)
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundStyle(.white)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(Color.white.opacity(0.07))
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                        
-                        // Button to launch login window
-                        VibeInteractiveHoverButton(text: loc("Open Login Window", "Открыть окно входа"), icon: "globe", fontSize: 10, horizontalPadding: 12, verticalPadding: 5, minHeight: 26) {
-                            manager.startLoginFlow()
-                        }
-                    }
-                    
-                    // Manual cookie fallback option
-                    HStack(spacing: 6) {
-                        Text(loc("Or cookie / token:", "Или cookie / токен:"))
-                            .font(.system(size: 9))
-                            .foregroundStyle(.tertiary)
-                        
-                        SecureField("better-auth.session_token=...", text: $manager.authCookieOrToken)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 9, design: .monospaced))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(Color.white.opacity(0.05))
-                            .clipShape(RoundedRectangle(cornerRadius: 5))
-                        
-                        Button(loc("Connect", "Подключить")) {
-                            Task {
-                                await manager.fetchStats()
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 9, weight: .medium))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.white.opacity(0.1))
-                        .clipShape(RoundedRectangle(cornerRadius: 5))
-                    }
-                }
-                .padding(10)
-                .heroGlassCard(cornerRadius: 13)
-                .padding(.horizontal, 16)
-            } else {
-                // Logged In: Show Dynamic KPI Cards and Status Chips (Auto-parsed from any JSON!)
-                VStack(spacing: 8) {
-                    // Session status subline
-                    HStack(spacing: 8) {
-                        Text(loc("Service: \(manager.getNormalizedBaseUrl())", "Сервис: \(manager.getNormalizedBaseUrl())"))
-                            .font(.system(size: 9, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                        
-                        Spacer()
-                        
-                        Button(action: {
-                            manager.logout()
-                        }) {
-                            HStack(spacing: 3) {
-                                Image(systemName: "rectangle.portrait.and.arrow.right")
-                                Text(loc("Logout", "Выйти"))
-                            }
-                            .font(.system(size: 9))
-                            .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.horizontal, 16)
-                    
-                    // Main KPI Metrics: Render dynamically parsed metrics
-                    let displayMetrics = manager.metricsList.isEmpty ? defaultFallbackMetrics : manager.metricsList
-                    
-                    if displayMetrics.count <= 5 {
-                        HStack(spacing: 8) {
-                            ForEach(displayMetrics) { item in
-                                KPIGlassCard(
-                                    title: item.displayTitle,
-                                    value: item.value,
-                                    icon: item.icon,
-                                    color: item.color
-                                )
-                            }
-                        }
-                        .padding(.horizontal, 16)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let draft = Binding($draft) {
+                        profileEditor(draft)
                     } else {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(displayMetrics) { item in
-                                    KPIGlassCard(
-                                        title: item.displayTitle,
-                                        value: item.value,
-                                        icon: item.icon,
-                                        color: item.color
-                                    )
-                                    .frame(minWidth: 95)
-                                }
-                            }
-                            .padding(.horizontal, 16)
+                        if let error = manager.errorMessage, !unconfigured {
+                            Label(error, systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(V2Colors.amber)
+                                .font(.system(size: 12))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                    }
-                    
-                    // Status Chips Row: Render dynamically parsed statuses (sources, services, servers)
-                    let displayStatuses = manager.statusChipsList
-                    if !displayStatuses.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("СОСТОЯНИЕ СИСТЕМЫ И ИСТОЧНИКОВ (HEALTH MONITOR)")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 16)
-                            
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(displayStatuses) { item in
-                                        HStack(spacing: 6) {
-                                            Circle()
-                                                .fill(item.statusColor)
-                                                .frame(width: 6, height: 6)
-                                            
-                                            Text(item.name.capitalized)
-                                                .font(.system(size: 10, weight: .semibold))
-                                                .foregroundStyle(.white)
-                                            
-                                            Text(item.statusText)
-                                                .font(.system(size: 9, weight: .medium))
-                                                .foregroundStyle(item.statusColor)
-                                            
-                                            if let detail = item.detail {
-                                                Text(detail)
-                                                    .font(.system(size: 8, design: .monospaced))
-                                                    .foregroundStyle(.tertiary)
-                                            }
-                                        }
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 4)
-                                        .heroGlassCard(cornerRadius: 8)
-                                    }
-                                }
-                                .padding(.horizontal, 16)
-                            }
+                        if unconfigured || !manager.isLoggedIn {
+                            login
+                        } else {
+                            metrics
                         }
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
             }
         }
-        .padding(.bottom, 8)
-        .onAppear {
-            Task {
-                await manager.fetchStats()
+        .onChange(of: manager.currentProfileId) { _, _ in
+            resetDraft()
+        }
+        .onDisappear { resetDraft() }
+        .alert(loc("Remove this service?", "Удалить этот сервис?"), isPresented: $confirmRemoval) {
+            Button(loc("Cancel", "Отмена"), role: .cancel) { }
+            Button(loc("Remove", "Удалить"), role: .destructive) {
+                manager.removeProfile(id: manager.currentProfileId)
+                resetDraft()
             }
+        } message: {
+            Text(name)
+        }
+        .task {
+            if !unconfigured && !manager.isLoading { await manager.fetchStats() }
         }
     }
-    
-    // Default fallback metrics if waiting for first response
-    private var defaultFallbackMetrics: [DynamicMetricItem] {
-        [
-            DynamicMetricItem(key: "totalUsers", displayTitle: "ПОЛЬЗОВАТЕЛИ", value: "\(manager.usersStats.totalUsers)", icon: "person.2.fill", color: .blue),
-            DynamicMetricItem(key: "newUsers7d", displayTitle: "НОВЫЕ (7Д)", value: "+\(manager.usersStats.newUsers7d)", icon: "person.badge.plus.fill", color: .green),
-            DynamicMetricItem(key: "activeUsers7d", displayTitle: "АКТИВНЫЕ (7Д)", value: "\(manager.usersStats.activeUsers7d)", icon: "bolt.fill", color: .orange),
-            DynamicMetricItem(key: "analyses7d", displayTitle: "АНАЛИЗЫ (7Д)", value: "\(manager.usersStats.analyses7d)", icon: "sparkles", color: .purple),
-            DynamicMetricItem(key: "marksTotal", displayTitle: "ОЦЕНКИ", value: "\(manager.usersStats.marksTotal)", icon: "star.fill", color: .yellow)
-        ]
-    }
-}
 
-struct KPIGlassCard: View {
-    let title: String
-    let value: String
-    let icon: String
-    let color: Color
-    
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(color == .white ? .white : color)
-                    .shadow(color: (color == .white ? Color.white : color).opacity(0.4), radius: 4)
-                Spacer()
+    private var unconfigured: Bool {
+        manager.getNormalizedBaseUrl().isEmpty
+    }
+
+    private func edit() {
+        draft = manager.profiles.first { $0.id == manager.currentProfileId }
+        if manager.baseUrl == "https://example.com" { draft?.baseUrl = "" }
+        secret = ""
+        showManual = false
+    }
+
+    private func resetDraft() {
+        draft = nil
+        secret = ""
+        showManual = false
+    }
+
+    private var profileMenu: some View {
+        Menu {
+            ForEach(manager.profiles) { profile in
+                Button {
+                    if manager.currentProfileId != profile.id { manager.selectProfile(id: profile.id) }
+                } label: {
+                    if manager.currentProfileId == profile.id { Label(profile.name, systemImage: "checkmark") }
+                    else { Text(profile.name) }
+                }
             }
-            
-            Text(value)
-                .font(.system(size: 17, weight: .bold, design: .monospaced))
-                .foregroundStyle(.white)
+        } label: {
+            Text(name)
                 .lineLimit(1)
-            
-            Text(title)
-                .font(.system(size: 8, weight: .bold, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .truncationMode(.middle)
         }
-        .padding(8)
+        .menuStyle(.borderlessButton)
+        .frame(maxWidth: 154)
+        .help(name)
+    }
+
+    private var login: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: unconfigured ? "chart.xyaxis.line" : "lock.shield")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(V2Colors.ice1)
+                    .frame(width: 40, height: 40)
+                    .background(V2Colors.ice.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(unconfigured ? loc("Connect a service", "Подключите сервис") : name)
+                        .font(.system(size: 15, weight: .semibold))
+                        .lineLimit(1)
+                    Text(unconfigured ? loc("Provide a URL and an endpoint that returns JSON.", "Укажите адрес сервиса и путь к JSON с метриками.") : manager.getNormalizedBaseUrl())
+                        .font(.system(size: 12))
+                        .foregroundStyle(V2Colors.dim)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                }
+                Spacer(minLength: 0)
+                if unconfigured {
+                    V2GlassButton(title: loc("Set up", "Настроить"), icon: "slider.horizontal.3", isKey: true) { edit() }
+                } else if manager.canConnectManually {
+                    V2GlassButton(title: loc("Sign in", "Войти"), icon: "arrow.up.right.square", isKey: true) {
+                        manager.startLoginFlow()
+                    }
+                }
+            }
+            if manager.canConnectManually {
+                DisclosureGroup(loc("Manual connection", "Подключение вручную"), isExpanded: $showManual) {
+                    Text(loc("Reconnect older manual sessions. New entries are scoped to this service in Keychain.", "Прежние ручные подключения нужно обновить. Новая запись в Связке ключей привязана к этому сервису."))
+                        .font(.system(size: 11))
+                        .foregroundStyle(V2Colors.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        SecureField(loc("Session cookie", "Cookie сеанса"), text: $secret)
+                            .textFieldStyle(.roundedBorder)
+                        V2GlassButton(title: loc("Connect", "Подключить"), icon: "link") {
+                            let value = secret
+                            secret = ""
+                            manager.connectManually(value)
+                        }
+                        .disabled(manager.isLoading || secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    .padding(.top, 6)
+                }
+                .font(.system(size: 12))
+                .onChange(of: showManual) { _, visible in if !visible { secret = "" } }
+            }
+        }
+        .padding(15)
+        .heroGlassCard(cornerRadius: 16)
+    }
+
+    private func profileEditor(_ fields: Binding<DashboardSiteProfile>) -> some View {
+        let adding = fields.wrappedValue.id.isEmpty
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                field(loc("Service", "Название"), "My SaaS", fields.name)
+                field(loc("Base URL", "Адрес сервиса"), "https://example.com", fields.baseUrl)
+            }
+            HStack(spacing: 12) {
+                field(loc("Sign-in path", "Страница входа"), "/login", fields.loginPath)
+                field(loc("Metrics path", "Путь к метрикам"), "/api/stats", fields.statsApiPath)
+            }
+            HStack {
+                if !adding && manager.profiles.count > 1 {
+                    OrbitalIconButton(symbol: "trash", title: loc("Remove service", "Удалить сервис")) {
+                        confirmRemoval = true
+                    }
+                }
+                if !valid(fields.wrappedValue) {
+                    Text(loc("Name, HTTPS URL and two paths required.", "Укажите название, HTTPS-адрес и два пути."))
+                        .font(.system(size: 11))
+                        .foregroundStyle(V2Colors.dim)
+                }
+                Spacer()
+                V2GlassButton(title: adding ? loc("Add", "Добавить") : loc("Save", "Сохранить"), icon: "checkmark", isKey: true) {
+                    save(fields.wrappedValue)
+                }
+                .disabled(!valid(fields.wrappedValue))
+            }
+        }
+        .padding(14)
+        .heroGlassCard(cornerRadius: 16)
+    }
+
+    private func field(_ label: String, _ placeholder: String, _ value: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(V2Colors.dim)
+            TextField(placeholder, text: value)
+                .accessibilityLabel(label)
+                .textFieldStyle(.roundedBorder)
+        }
         .frame(maxWidth: .infinity)
-        .heroGlassCard(cornerRadius: 12)
+    }
+
+    private func valid(_ profile: DashboardSiteProfile) -> Bool {
+        guard !profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let scope = DashboardScope(profileID: profile.id, baseURL: profile.baseUrl) else { return false }
+        return scope.endpoint(profile.loginPath) != nil && scope.endpoint(profile.statsApiPath) != nil
+    }
+
+    private func save(_ profile: DashboardSiteProfile) {
+        guard valid(profile) else { return }
+        if profile.id.isEmpty {
+            manager.addNewProfile(name: profile.name, baseUrl: profile.baseUrl, loginPath: profile.loginPath, statsApiPath: profile.statsApiPath)
+        } else if let idx = manager.profiles.firstIndex(where: { $0.id == profile.id }) {
+            manager.profiles[idx] = profile
+            manager.saveProfiles()
+            manager.selectProfile(id: profile.id)
+        }
+        resetDraft()
+        Task { await manager.fetchStats() }
+    }
+
+    private var metrics: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(manager.getNormalizedBaseUrl())
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(V2Colors.dim)
+                Spacer()
+                V2Chip(manager.isOnline ? loc("Online", "Доступен") : loc("No connection", "Нет связи"), style: manager.isOnline ? .ice : .warn)
+                V2GlassButton(title: loc("Sign out", "Выйти"), icon: "rectangle.portrait.and.arrow.right") { manager.logout() }
+            }
+            if manager.metricsList.isEmpty && manager.statusChipsList.isEmpty {
+                Text(manager.isLoading ? loc("Loading metrics…", "Загрузка метрик…") : loc("No metrics in the response. Check the API path.", "Сервис не вернул метрик. Проверьте путь к API."))
+                    .font(.system(size: 13))
+                    .foregroundStyle(V2Colors.dim)
+                    .padding(.vertical, 18)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 8)], spacing: 8) {
+                ForEach(manager.metricsList) { item in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(item.displayTitle, systemImage: item.icon)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(V2Colors.dim)
+                            .lineLimit(1)
+                        Text(item.value)
+                            .font(.system(size: 20, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .heroGlassCard(cornerRadius: 12)
+                    .help("\(item.displayTitle): \(item.value)")
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            ForEach(manager.statusChipsList) { item in
+                HStack {
+                    Text(item.name).fontWeight(.medium)
+                    Spacer()
+                    if let detail = item.detail { Text(detail).foregroundStyle(V2Colors.dim) }
+                    Text(item.statusText).foregroundStyle(item.statusColor)
+                }
+                .font(.system(size: 12))
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }

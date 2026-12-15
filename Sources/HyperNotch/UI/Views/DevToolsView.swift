@@ -1,285 +1,203 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
+@MainActor
 struct DevToolsView: View {
-    @ObservedObject var devTools = DevToolsManager.shared
-    @ObservedObject var tracker = LLMTrackerManager.shared
-    @ObservedObject var localization = LocalizationManager.shared
-    
+    @ObservedObject private var dev = DevToolsManager.shared
+    @ObservedObject private var localization = LocalizationManager.shared
+    @ObservedObject private var theme = ThemeManager.shared
+    @State private var pasteUnavailable = false
+    @FocusState private var isEditing: Bool
+
+    private var active: Int { dev.activePorts.filter(\.isOpen).count }
+    private var accent: Color { theme.currentTheme == .engineeringV2 ? V2Colors.ice1 : .white }
+
     var body: some View {
         VStack(spacing: 8) {
-            // V2 Module Header
-            V2ModuleHeader(
-                tab: .devTools,
-                statusText: "\(devTools.activePorts.filter { $0.isOpen }.count) \(loc("RUNNING", "ЗАПУЩЕНО")) · 2 \(loc("IDLE", "СВОБОДНО"))"
-            ) {
-                V2GlassButton(
-                    title: loc("Scan", "Сканировать"),
-                    icon: "arrow.triangle.2.circlepath"
-                ) {
-                    devTools.scanPorts()
+            V2ModuleHeader(tab: .devTools, statusText: loc(
+                "\(active) of \(dev.activePorts.count) ports open", "Открыто портов: \(active) из \(dev.activePorts.count)"
+            )) {
+                V2GlassButton(title: loc("Rescan ports", "Проверить порты"), icon: "arrow.clockwise") {
+                    dev.scanPorts()
                 }
             }
-            
-            // Duo Body Panels (Matching Prototype .duo)
-            HStack(spacing: 11) {
-                // Left: Active Dev Ports
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text(loc("LOCALHOST PORTS", "ПОРТЫ LOCALHOST"))
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(V2Colors.faint)
-                        
-                        Spacer()
-                    }
-                    
-                    VStack(spacing: 5) {
-                        ForEach(devTools.activePorts) { port in
-                            HStack(spacing: 6) {
-                                Circle()
-                                    .fill(port.isOpen ? V2Colors.ice : V2Colors.faint.opacity(0.4))
-                                    .frame(width: 5, height: 5)
-                                    .shadow(color: port.isOpen ? V2Colors.ice.opacity(0.7) : Color.clear, radius: 3)
-                                
-                                Text("\(port.id)")
-                                    .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(port.isOpen ? V2Colors.milk : V2Colors.faint)
-                                    .frame(width: 44, alignment: .leading)
-                                
-                                Text(port.serviceName)
-                                    .font(.system(size: 10.5, design: .monospaced))
-                                    .foregroundStyle(port.isOpen ? V2Colors.dim : V2Colors.faint)
-                                    .lineLimit(1)
-                                
-                                Spacer()
-                                
-                                if port.isOpen {
-                                    Button(action: {
-                                        if let url = URL(string: "http://localhost:\(port.id)") {
-                                            NSWorkspace.shared.open(url)
-                                        }
-                                    }) {
-                                        Text(loc("Open", "Открыть"))
-                                            .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(V2Colors.ice.opacity(0.14))
-                                            .foregroundStyle(V2Colors.ice1)
-                                            .clipShape(RoundedRectangle(cornerRadius: 4))
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .padding(.vertical, 1)
-                        }
-                    }
-                    
-                    Spacer()
-                }
-                .frame(width: 250)
-                .padding(10)
-                .heroGlassCard(cornerRadius: 13)
-                
-                // Right: Instant Token & Cost Calculator with Dynamic Provider Slots
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Text(loc("TOKENS & COST", "ТОКЕНЫ И СТОИМОСТЬ"))
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(V2Colors.faint)
-                        
-                        // Live API Refresh Icon
-                        Button(action: {
-                            Task {
-                                await devTools.fetchLiveModels()
-                            }
-                        }) {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 8.5, weight: .bold))
-                                .foregroundStyle(V2Colors.faint)
-                                .rotationEffect(.degrees(devTools.isFetchingModels ? 360 : 0))
-                                .animation(devTools.isFetchingModels ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: devTools.isFetchingModels)
-                                .frame(width: 14, height: 14)
-                        }
-                        .buttonStyle(.plain)
-                        .help(loc("Refresh models from active APIs", "Обновить список моделей по API"))
-                        
-                        Spacer()
-                        
-                        // Paste button
-                        Button(action: {
-                            if let paste = NSPasteboard.general.string(forType: .string) {
-                                devTools.tokenCalcText = paste
-                                devTools.updateTokenEstimate(for: paste)
-                            }
-                        }) {
-                            HStack(spacing: 3) {
-                                Image(systemName: "doc.on.clipboard")
-                                Text(loc("Paste", "Вставить"))
-                            }
-                            .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(V2Colors.ice1)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(V2Colors.ice.opacity(0.12))
-                            .clipShape(RoundedRectangle(cornerRadius: 4))
-                        }
-                        .buttonStyle(.plain)
-                        
-                        // Clear button
-                        if !devTools.tokenCalcText.isEmpty {
-                            Button(action: {
-                                devTools.tokenCalcText = ""
-                                devTools.updateTokenEstimate(for: "")
-                            }) {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(V2Colors.faint)
-                                    .padding(3)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    
-                    TextField(loc("Paste text or prompt to estimate tokens...", "Вставьте текст или промпт для оценки токенов..."), text: $devTools.tokenCalcText, axis: .vertical)
-                        .lineLimit(2...3)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 9.5, design: .monospaced))
-                        .foregroundStyle(V2Colors.milk)
-                        .padding(6)
-                        .heroInputBox(cornerRadius: 7)
-                        .onChange(of: devTools.tokenCalcText) { _, newText in
-                            devTools.updateTokenEstimate(for: newText)
-                        }
-                    
-                    // Dynamic Provider Cost Row: 1 provider = 1 price, 2 providers = 2 prices, etc.
-                    HStack(spacing: 10) {
-                        // Tokens count
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(loc("TOKENS", "ТОКЕНЫ"))
-                                .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                .foregroundStyle(V2Colors.faint)
-                            
-                            Text("\(devTools.tokenEstimateCount)")
-                                .font(.system(size: 15, weight: .bold, design: .monospaced))
-                                .foregroundStyle(V2Colors.livingIceHGradient)
-                        }
-                        
-                        // Dynamic slots for each active provider configured in AI Quota
-                        if devTools.activeProviders.isEmpty {
-                            Rectangle()
-                                .fill(Color.white.opacity(0.08))
-                                .frame(width: 1, height: 26)
-                            
-                            Text(loc("Enable providers in AI Quota", "Включите API в Квотах"))
-                                .font(.system(size: 8.5, design: .monospaced))
-                                .foregroundStyle(V2Colors.dim)
-                        } else {
-                            ForEach(devTools.activeProviders) { provider in
-                                Rectangle()
-                                    .fill(Color.white.opacity(0.08))
-                                    .frame(width: 1, height: 26)
-                                
-                                ProviderCostColumn(
-                                    provider: provider,
-                                    tokens: devTools.tokenEstimateCount
-                                )
-                            }
-                        }
-                        
-                        Rectangle()
-                            .fill(Color.white.opacity(0.08))
-                            .frame(width: 1, height: 26)
-                        
-                        // Chars count
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(loc("CHARS", "СИМВОЛЫ"))
-                                .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                .foregroundStyle(V2Colors.faint)
-                            
-                            Text("\(devTools.tokenCalcText.count)")
-                                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(V2Colors.dim)
-                        }
-                        
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.top, 4)
-                    
-                    Spacer()
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity)
-                .heroGlassCard(cornerRadius: 13)
+            HStack(spacing: 10) {
+                ports.frame(width: 268)
+                calculator
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 8)
+            .padding(.bottom, 12)
+        }
+    }
+
+    private var ports: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("Localhost", systemImage: "terminal").font(.system(size: 13, weight: .semibold))
+                Spacer()
+                ForEach(dev.activePorts) { port in
+                    Capsule().fill(port.isOpen ? V2Colors.lime : V2Colors.edge2).frame(width: 9, height: 4)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(height: 25)
+            ScrollView {
+                VStack(spacing: 1) {
+                    ForEach(dev.activePorts) { port in
+                        HStack(spacing: 6) {
+                            Text(String(port.id)).font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(port.isOpen ? V2Colors.lime : V2Colors.dim)
+                                .frame(width: 44, alignment: .leading)
+                            Text(port.serviceName.replacingOccurrences(of: " (\(port.id))", with: ""))
+                                .lineLimit(1).font(.system(size: 11.5))
+                                .foregroundStyle(port.isOpen ? V2Colors.milk : V2Colors.dim)
+                                .help(port.serviceName)
+                            Spacer(minLength: 0)
+                            if port.isOpen {
+                                OrbitalIconButton(symbol: "arrow.up.right", title: loc("Open localhost:\(port.id)", "Открыть localhost:\(port.id)"), size: 24) {
+                                    if let url = URL(string: "http://localhost:\(port.id)") { NSWorkspace.shared.open(url) }
+                                }
+                                .accessibilityValue(loc("Open port", "Порт открыт"))
+                            } else {
+                                Text(loc("Idle", "Закрыт"))
+                                    .font(.system(size: 11)).foregroundStyle(V2Colors.faint)
+                            }
+                        }
+                        .frame(height: 28)
+                    }
+                }
+            }
+        }
+        .padding(11)
+        .heroGlassCard()
+    }
+
+    private var calculator: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                Text(loc("Prompt estimate", "Оценка промпта")).font(.system(size: 13, weight: .semibold))
+                Spacer()
+                if dev.isFetchingModels {
+                    ProgressView().controlSize(.small)
+                        .accessibilityLabel(loc("Refreshing models", "Обновление моделей"))
+                } else {
+                    OrbitalIconButton(symbol: "arrow.clockwise", title: loc("Refresh models", "Обновить модели"), size: 24) {
+                        Task { await dev.fetchLiveModels() }
+                    }
+                }
+                V2GlassButton(title: loc("Paste", "Вставить"), icon: "doc.on.clipboard") {
+                    guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else {
+                        pasteUnavailable = true
+                        return
+                    }
+                    pasteUnavailable = false
+                    dev.updateTokenEstimate(for: text)
+                    isEditing = true
+                }
+                if !dev.tokenCalcText.isEmpty {
+                    OrbitalIconButton(symbol: "xmark", title: loc("Clear prompt", "Очистить текст"), size: 24) {
+                        pasteUnavailable = false
+                        dev.updateTokenEstimate(for: "")
+                    }
+                }
+            }
+            TextField(loc("Type or paste a prompt…", "Введите или вставьте текст…"), text: $dev.tokenCalcText, axis: .vertical)
+                .lineLimit(2, reservesSpace: true)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12, design: .monospaced))
+                .padding(8)
+                .heroInputBox()
+                .focused($isEditing)
+                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(isEditing ? accent : .clear).allowsHitTesting(false) }
+                .onChange(of: dev.tokenCalcText) { _, value in
+                    pasteUnavailable = false
+                    dev.updateTokenEstimate(for: value)
+                }
+                .accessibilityIdentifier("dev.prompt")
+            HStack(spacing: 7) {
+                Text("≈ \(dev.tokenEstimateCount.formatted())")
+                    .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    .monospacedDigit().foregroundStyle(accent)
+                Text(loc("tokens", "токенов"))
+                Spacer()
+                if pasteUnavailable {
+                    Text(loc("No clipboard text", "Нет текста в буфере")).foregroundStyle(V2Colors.amber)
+                } else {
+                    Text(loc("\(dev.tokenCalcText.count) chars · input only", "Символов: \(dev.tokenCalcText.count) · только ввод"))
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(V2Colors.dim)
+            .font(.system(size: 11.5))
+            .help(loc("Approximation: 4 characters per token. Model pricing may be cached.", "Приблизительно: 4 символа на токен. Тарифы моделей могут быть из кеша."))
+            providerStrip
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .heroGlassCard()
+    }
+
+    @ViewBuilder private var providerStrip: some View {
+        if dev.activeProviders.isEmpty {
+            HStack {
+                Text(loc("Add a model to compare costs.", "Для сравнения цен добавьте модель."))
+                    .font(.system(size: 12)).foregroundStyle(V2Colors.dim)
+                Spacer()
+                V2GlassButton(title: loc("AI quotas", "Квоты AI"), icon: "arrow.right") {
+                    NotchStateCoordinator.shared.select(.aiQuota)
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 50)
+            .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
+        } else {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(dev.activeProviders) { provider in
+                        ProviderCostColumn(provider: provider, tokens: dev.tokenEstimateCount)
+                    }
+                }
+            }
         }
     }
 }
 
+@MainActor
 struct ProviderCostColumn: View {
     let provider: DevToolsProvider
     let tokens: Int
-    @ObservedObject var devTools = DevToolsManager.shared
-    @ObservedObject var localization = LocalizationManager.shared
-    
-    var selectedModel: LLMModelPricing {
-        devTools.selectedModel(for: provider.id)
-    }
-    
-    var providerModels: [LLMModelPricing] {
-        devTools.models(for: provider.id)
-    }
-    
+    @ObservedObject private var dev = DevToolsManager.shared
+    private var model: LLMModelPricing { dev.selectedModel(for: provider.id) }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            // Dropdown menu showing ONLY this provider's models
-            Menu {
-                Section("\(provider.name) — \(loc("Models", "Модели"))") {
-                    ForEach(providerModels) { model in
-                        Button(action: {
-                            devTools.selectModel(id: model.id, for: provider.id)
-                        }) {
-                            HStack {
-                                Text(model.displayNameWithPrice)
-                                if selectedModel.id == model.id {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
+        Menu {
+            Section("\(provider.name) · \(loc("Input prices", "Цены ввода"))") {
+                ForEach(dev.models(for: provider.id)) { option in
+                    Button(action: { dev.selectModel(id: option.id, for: provider.id) }) {
+                        Text(option.displayNameWithPrice)
+                        if model.id == option.id { Image(systemName: "checkmark") }
                     }
                 }
-            } label: {
-                HStack(spacing: 3.5) {
-                    Image(systemName: provider.icon)
-                        .font(.system(size: 7.5))
-                        .foregroundStyle(V2Colors.ice1)
-                    
-                    Text("\(provider.shortName): \(selectedModel.shortName)")
-                        .font(.system(size: 8, weight: .bold, design: .monospaced))
-                        .lineLimit(1)
-                    
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 6.5, weight: .bold))
-                        .foregroundStyle(V2Colors.faint)
-                }
-                .foregroundStyle(V2Colors.milk)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(V2Colors.ice.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 4)
-                        .stroke(V2Colors.ice.opacity(0.25), lineWidth: 1)
-                )
             }
-            .menuStyle(.borderlessButton)
-            
-            // Computed cost for this specific provider model
-            Text(selectedModel.formattedCost(tokens: tokens))
-                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(selectedModel.isFree ? V2Colors.ice1 : V2Colors.amber)
-                .lineLimit(1)
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 4) {
+                    Text("\(provider.shortName) · \(model.shortName)").lineLimit(1)
+                    Spacer(minLength: 1)
+                    Image(systemName: "chevron.down").font(.system(size: 9))
+                }
+                .foregroundStyle(V2Colors.dim).font(.system(size: 11))
+                Text(model.formattedCost(tokens: tokens))
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(V2Colors.milk)
+            }
+            .padding(.horizontal, 9)
+            .frame(width: 144, height: 49)
+            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
         }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("\(provider.name) · \(model.displayNameWithPrice)")
     }
 }
