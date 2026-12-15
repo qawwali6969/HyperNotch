@@ -2,18 +2,77 @@ name: CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [main]
   pull_request:
-    branches: [ "main" ]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    name: Build & Verify
-    runs-on: macos-14
+    name: Build & Verify (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
-      - name: Build HyperNotch (Release)
+      - name: Build the native executable
         run: |
+          swift --version
           swift build -c release
+          lipo -verify_arch "${{ matrix.arch }}" "$(swift build -c release --show-bin-path)/HyperNotch"
+
+      - name: Stage a local test bundle and launch it on the runner
+        run: |
+          swift build
+          app="$RUNNER_TEMP/HyperNotch.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp "$(swift build --show-bin-path)/HyperNotch" "$app/Contents/MacOS/"
+          cp Resources/Info.plist "$app/Contents/"
+          cp Resources/AppIcon.icns "$app/Contents/Resources/"
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --force --sign - "$app"
+          codesign --verify --strict --deep "$app"
+          (cd "$RUNNER_TEMP" && zip -qr -y HyperNotch-macOS.zip HyperNotch.app)
+          "$app/Contents/MacOS/HyperNotch" &
+          pid=$!
+          sleep 2
+          kill -0 "$pid"
+          kill "$pid"
+          wait "$pid" || test "$?" = 143
+
+      - name: Run Swift tests and exercise the real HUD in AppKit
+        env:
+          HYPERNOTCH_TEST_ARCHIVE: ${{ runner.temp }}/HyperNotch-macOS.zip
+          HYPERNOTCH_SNAPSHOTS: ${{ runner.temp }}/hud
+        run: |
+          swift test
+          test -s "$HYPERNOTCH_SNAPSHOTS/00-closed.png"
+          test -s "$HYPERNOTCH_SNAPSHOTS/01-Shelf.png"
+          test -s "$HYPERNOTCH_SNAPSHOTS/02-Buffer.png"
+          test -s "$HYPERNOTCH_SNAPSHOTS/08-Settings.png"
+          git rev-parse HEAD > "$HYPERNOTCH_SNAPSHOTS/tested-commit.txt"
+          echo "${{ github.event.pull_request.head.sha || github.sha }}" > "$HYPERNOTCH_SNAPSHOTS/source-commit.txt"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: HyperNotch-native-HUD-${{ matrix.arch }}
+          path: ${{ runner.temp }}/hud/
+          if-no-files-found: error
+          retention-days: 14

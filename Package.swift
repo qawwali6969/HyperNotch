@@ -11,6 +11,7 @@ let package = Package(
     ],
     dependencies: [],
     targets: [
+        .testTarget(name: "HyperNotchUITests", dependencies: ["HyperNotch"]),
         .executableTarget(
             name: "HyperNotch",
             dependencies: [],
