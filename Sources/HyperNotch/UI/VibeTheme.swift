@@ -131,13 +131,14 @@ struct V2GlassButton: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 if let icon, !icon.isEmpty {
-                    // Some SF Symbols (e.g. text.viewfinder) otherwise keep a
-                    // white layer on light primary buttons in Dark Mode.
-                    Image(systemName: icon)
-                        .renderingMode(isKey ? .template : nil)
-                        .symbolRenderingMode(isKey ? .monochrome : nil)
-                        .foregroundStyle(isKey ? V2Colors.void : (hovered ? .white : V2Colors.milk))
-                        .font(.system(size: 11, weight: .semibold))
+                    let symbol = Image(systemName: icon).font(.system(size: 11, weight: .semibold))
+                    if isKey {
+                        // text.viewfinder can retain a white layer in Dark Mode.
+                        // Preserve its intrinsic size but use only its alpha channel.
+                        symbol.hidden().overlay { V2Colors.void.mask { symbol } }
+                    } else {
+                        symbol
+                    }
                 }
                 Text(title)
                     .font(.system(size: 11.5, weight: .semibold))
