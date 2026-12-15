@@ -340,15 +340,13 @@ extension SkinInk {
                        decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }()
 
-    func redline(_ compact: Bool) {
+    func redline() {
         guard let image = Self.relayImage else { return }
         let width = CGFloat(NightRelay.width) / 2
         let height = CGFloat(NightRelay.height) / 2
-        // The smallest header uses a closer crop of the same plate, not a badge.
-        let zoom: CGFloat = compact ? 1.48 : max(1, 2 * reach / width)
+        let zoom: CGFloat = max(1, 2 * reach / width)
         var painter = ctx
         painter.scaleBy(x: zoom, y: zoom)
-        if compact { painter.translateBy(x: 13, y: 22) }
         painter.draw(image, in: CGRect(x: -width / 2, y: -height / 2, width: width, height: height),
                      interpolation: .high)
 
@@ -361,7 +359,6 @@ extension SkinInk {
         painter.fill(Path(ellipseIn: CGRect(x: -13, y: -34, width: 18, height: 18)),
                      with: .radialGradient(Gradient(colors: [ember.opacity(0.52 * glow), .clear]),
                                           center: node, startRadius: 1, endRadius: 8))
-        guard !compact else { return }
         // A signal travels up a cable to the headset; the relay replies across the bay.
         let route: [XY] = [(-71, 14), (-65, -11), (-53, -25), (-42, -21)]
         let step = abs(phase) / .pi * 2

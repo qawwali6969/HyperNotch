@@ -56,8 +56,9 @@ public enum AppTheme: String, CaseIterable, Identifiable {
 
     func radius(_ standard: CGFloat) -> CGFloat {
         switch self {
-        case .redline, .acid: return 1
-        case .blueprint: return 3
+        case .redline: return min(8, standard)
+        case .acid: return min(5, standard)
+        case .blueprint: return min(10, standard)
         case .matrix: return min(14, standard + 2)
         default: return standard
         }
@@ -65,17 +66,17 @@ public enum AppTheme: String, CaseIterable, Identifiable {
 
     func heading(_ size: CGFloat) -> Font {
         switch self {
-        case .redline: return .system(size: size, weight: .heavy, design: .monospaced)
+        case .redline: return .system(size: size, weight: .semibold, design: .monospaced)
         case .blueprint: return .system(size: size, weight: .medium, design: .monospaced)
-        case .acid: return .system(size: size, weight: .black).width(.condensed)
-        case .matrix: return .system(size: size, weight: .medium, design: .rounded)
+        case .acid: return .system(size: size, weight: .bold).width(.condensed)
+        case .matrix: return .system(size: size, weight: .medium, design: .monospaced)
         default: return .system(size: size, weight: .semibold)
         }
     }
 }
 
-/// Foreground ink and accent are separate. For example: in Redline the
-/// structural rails are crimson but type on black is warm peach, never dark red.
+/// Quiet skins reserve saturated signal ink for selection, interaction and data.
+/// Their larger surfaces and ordinary labels stay close to neutral.
 struct SkinPalette {
     let background, lower, upper, text, secondary, quiet: Color
     let signal, accent, line, auxiliary, positive: Color
@@ -101,14 +102,14 @@ struct SkinPalette {
                                      "69DFFB", "A4EDFF", "68B7FF", "B2A0FF", "BBF588")
     static let mono = SkinPalette("000000", "171717", "242424", "FFFFFF", "CACACA", "A6A6A6",
                                   "D7D7D7", "FFFFFF", "ABABAB", "EFEFEF", "FFFFFF")
-    static let redline = SkinPalette("0C0207", "12040A", "25070E", "FFE3C2", "E6B296", "D9948E",
-                                     "FF5369", "FFCA96", "E62048", "FF7C7C", "FFD29F")
-    static let blueprint = SkinPalette("050D19", "081424", "0B213D", "E0F4FF", "ACD5F8", "91B6E5",
-                                       "7CC7FF", "B5E7FF", "6EABF5", "82B4FF", "ACEEFF")
-    static let acid = SkinPalette("080909", "0D0E0C", "141613", "F7F8EE", "D1D4C6", "ABB09F",
-                                  "CDF630", "D6FF37", "BCDA36", "E9EBD9", "D6FF37")
-    static let matrix = SkinPalette("100F10", "191818", "232121", "FFF4DE", "DBD2C2", "B8ADA2",
-                                    "FF7847", "FFD9AC", "FF6833", "FF925C", "FBEDCD")
+    static let redline = SkinPalette("100E0F", "181516", "221F20", "FFF3EF", "D1C8C6", "B2A7A6",
+                                     "FF5D54", "FFBCAC", "FE655A", "FF9082", "FFD1B2")
+    static let blueprint = SkinPalette("0C1015", "111821", "1A222B", "F0F6FD", "BCCAD8", "9FADBC",
+                                       "72B9FF", "ABD9FF", "6AA6E6", "9EBBFA", "ACEEFF")
+    static let acid = SkinPalette("0E100E", "141614", "20221F", "F6F8F0", "CDD1C8", "A9AFA4",
+                                  "C3EB49", "D2F782", "AACF3E", "E3E9CF", "C7EA73")
+    static let matrix = SkinPalette("0E0E0E", "171717", "202020", "F9F5EC", "C9C7BF", "AFAEA9",
+                                    "FF633B", "F5EDDC", "FF6E45", "F39873", "F8E9CB")
 }
 
 // Keep the original semantic call sites of all eight modules.

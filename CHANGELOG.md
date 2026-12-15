@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.1 (build 19) - Quiet workspace
+
+- Reserve the four illustrated skins’ detailed artwork for Appearance previews. Remove idle artwork, registration marks and repeated colored borders from the working panel.
+- Start the populated shelf with a real file; keep counts and estimated text tokens in its header. Empty Shelf, Shots and AI Quota now have one task-specific mark apiece.
+- Keep the six saved theme IDs, shortcuts, file actions and default theme. This source change does not publish an installer.
+
 ## 1.8.0 (build 18) - Four skins
 
 - Added Redline, Blueprint, Acid, and Matrix as optional native HUD appearances alongside Orbital and Monochrome.

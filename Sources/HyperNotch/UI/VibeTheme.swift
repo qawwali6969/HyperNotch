@@ -17,19 +17,17 @@ private struct OrbitalSurfaceModifier: ViewModifier {
         let accent = orbital ? V2Colors.ice : Color.white
         let skin = theme.currentTheme
         let shape = RoundedRectangle(cornerRadius: skin.radius(radius), style: .continuous)
-        let normal = skin.illustrated ? skin.palette.line.opacity(skin == .acid || skin == .matrix ? 0.29 : 0.60)
-                                      : Color.white.opacity(isField ? 0.20 : 0.11)
+        let normal = Color.white.opacity(isField ? 0.20 : (skin.illustrated ? 0.085 : 0.11))
         let border = contrast == .increased ? Color.white.opacity(0.65) : normal
         return content
             .background {
                 shape.fill(LinearGradient(
-                    colors: isField ? [.black.opacity(0.21), .black.opacity(0.36)] : [top, bottom],
+                    colors: isField ? [.black.opacity(0.21), .black.opacity(0.36)] : [top, skin.illustrated ? top : bottom],
                     startPoint: .topLeading, endPoint: .bottomTrailing
                 ))
                 if highlighted { shape.fill(accent.opacity(0.06)) }
             }
             .overlay {
-                if skin.illustrated && !isField { SkinRegistration(theme: skin) }
                 shape.strokeBorder(highlighted ? accent.opacity(0.85) : border)
                     .allowsHitTesting(false)
             }
@@ -84,13 +82,9 @@ struct V2ModuleHeader<TrailingContent: View>: View {
         HStack(spacing: 8) {
             let skin = theme.currentTheme
             if skin.illustrated {
-                Text(skin == .acid ? "/\(tab.indexString)" : tab.indexString)
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .foregroundStyle(skin == .acid ? V2Colors.void : skin.palette.accent)
-                    .padding(.horizontal, 5)
-                    .frame(height: 18)
-                    .background(skin == .acid ? skin.palette.accent : skin.palette.line.opacity(0.22),
-                                in: RoundedRectangle(cornerRadius: skin.radius(5)))
+                Text(tab.indexString)
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(skin.palette.quiet)
                     .accessibilityHidden(true)
             }
             Text(skin.illustrated ? tab.localizedTitle.uppercased() : tab.localizedTitle)
@@ -153,9 +147,8 @@ struct V2GlassButton: View {
                 if isKey {
                     shape.fill(hovered ? .white : accent)
                 } else {
-                    let line = skin.illustrated ? skin.palette.line : Color.white
-                    shape.fill(line.opacity(hovered ? 0.16 : 0.065))
-                    shape.strokeBorder(line.opacity(skin.illustrated ? 0.44 : (hovered ? 0.26 : 0.13)))
+                    shape.fill(Color.white.opacity(hovered ? 0.16 : 0.065))
+                    shape.strokeBorder(Color.white.opacity(hovered ? 0.26 : 0.13))
                 }
             }
             .contentShape(.rect)
@@ -235,14 +228,24 @@ struct V2Gauge: View {
         GeometryReader { geo in
             if theme.currentTheme.illustrated {
                 let dotted = theme.currentTheme == .matrix
-                let steps = theme.currentTheme == .acid ? 20 : 32
+                let dotCount = max(2, min(128, Int(geo.size.width / 5)))
+                let steps = dotted ? dotCount : (theme.currentTheme == .acid ? 20 : 32)
                 let displayed = Self.litCount(progress, steps: steps)
                 HStack(spacing: 2) {
                     ForEach(0..<steps, id: \.self) { index in
                         let lit = index < displayed
-                        RoundedRectangle(cornerRadius: dotted ? 4 : 0)
-                            .fill(lit ? color : Color.white.opacity(0.16))
-                            .frame(height: dotted ? 5 : 6)
+                        if dotted {
+                            let highlight = lit && index == displayed - 1
+                            let ink = highlight || isCritical || isWarning ? color : V2Colors.milk
+                            Circle()
+                                .fill(lit ? ink : Color.white.opacity(0.18))
+                                .frame(width: 3, height: 3)
+                                .frame(maxWidth: .infinity)
+                        } else {
+                            Rectangle()
+                                .fill(lit ? color : Color.white.opacity(0.16))
+                                .frame(height: 6)
+                        }
                     }
                 }
             } else {

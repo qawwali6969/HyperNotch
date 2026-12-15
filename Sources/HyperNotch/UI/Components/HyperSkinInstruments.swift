@@ -89,29 +89,12 @@ private enum OpticalPrint {
 }
 
 extension SkinInk {
-    /// Optical contact sheet. Separate close-up artwork in the camera wing;
-    /// the wide card has room for the circuit die, contacts and graticule.
-    func blueprint(_ compact: Bool) {
+    /// The Appearance preview pairs an optical print with a circuit die.
+    func blueprint() {
         let frost = Color(hex: "CDF6FF")
         let cyan = Color(hex: "80C4FF")
         let blue = Color(hex: "488BEE")
         let well = Color(hex: "051326")
-        if compact {
-            halo(blue.opacity(0.42), 92)
-            if let image = OpticalPrint.image {
-                ctx.draw(image, in: CGRect(x: -49, y: -49, width: 98, height: 98))
-            }
-            for side: CGFloat in [-1, 1] {
-                let x = side * 58
-                line([(x, -38), (x, -49), (side * 43, -49)], frost, 3)
-                line([(x, 38), (x, 49), (side * 43, 49)], frost, 3)
-                for k in -2...2 {
-                    let y = CGFloat(k * 13)
-                    line([(x, y), (x + side * 18, y), (side * reach, 1.8 * y)], cyan, 2.4)
-                }
-            }
-            return
-        }
 
         let edge = reach - 7
         let pane = min(95, edge - 5)

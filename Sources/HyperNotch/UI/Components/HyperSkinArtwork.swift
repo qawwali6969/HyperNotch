@@ -1,22 +1,18 @@
 import SwiftUI
 
-enum HyperSkinVariant { case panel, preview, compact }
-
 /// Artwork has no input or capture path. The scanner, in particular, is just vector ink.
 /// Only the illustration animates: no full-window redraw loop for the instrument panel.
 @MainActor
 struct HyperSkinArtwork: View {
     let theme: AppTheme
-    let variant: HyperSkinVariant
     let active: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var contrast
     @State private var visible = false
 
     var body: some View {
         let plate = SkinPlate(theme)
-        let animate = active && visible && !reduceMotion && variant != .panel &&
+        let animate = active && visible && !reduceMotion &&
             plate.animated && !ProcessInfo.processInfo.isLowPowerModeEnabled
         Group {
             if animate {
@@ -27,7 +23,6 @@ struct HyperSkinArtwork: View {
                 frameAt(0, reduceMotion: true)
             }
         }
-        .opacity(variant == .panel && contrast == .increased ? 0.32 : 1)
         .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -43,19 +38,12 @@ struct HyperSkinArtwork: View {
     func frameAt(_ time: TimeInterval, reduceMotion: Bool) -> some View {
         let plate = SkinPlate(theme)
         let phase = Self.renderPhase(time, reduceMotion: reduceMotion)
-        let mode = variant
         return SkinSurface { ctx, size in
             guard size.width > 0, size.height > 0 else { return }
             ctx.translateBy(x: size.width / 2, y: size.height / 2)
-            if mode == .panel {
-                SkinInk(ctx: ctx, reach: size.width / 2, phase: 0).bezel(plate, halfHeight: size.height / 2)
-            } else {
-                let small = mode == .compact
-                let scale = min(size.width / (small ? 144 : 160), size.height / (small ? 108 : 124))
-                ctx.scaleBy(x: scale, y: scale)
-                let ink = SkinInk(ctx: ctx, reach: size.width / (2 * scale), phase: phase)
-                ink.printPlate(plate, compact: small)
-            }
+            let scale = min(size.width / 160, size.height / 124)
+            ctx.scaleBy(x: scale, y: scale)
+            SkinInk(ctx: ctx, reach: size.width / (2 * scale), phase: phase).printPlate(plate)
         }
     }
 }
@@ -86,12 +74,12 @@ struct SkinInk {
     let phase: CGFloat
     typealias XY = (CGFloat, CGFloat)
 
-    func printPlate(_ plate: SkinPlate, compact: Bool) {
+    func printPlate(_ plate: SkinPlate) {
         switch plate {
-        case .redline: redline(compact)
-        case .blueprint: blueprint(compact)
-        case .acid: acid(compact)
-        case .matrix: matrix(compact)
+        case .redline: redline()
+        case .blueprint: blueprint()
+        case .acid: acid()
+        case .matrix: matrix()
         case .orbital:
             let ice = Color(hex: "81E7FE")
             halo(ice.opacity(0.28), 58)
@@ -157,70 +145,5 @@ struct SkinInk {
         let square = CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius)
         ctx.fill(Path(square), with: .radialGradient(Gradient(colors: [tint, tint.opacity(0)]),
                                                     center: .zero, startRadius: 0, endRadius: radius))
-    }
-
-    // Peripheral patterns keep the central text and input surfaces free of interference.
-    func bezel(_ plate: SkinPlate, halfHeight h: CGFloat) {
-        let w = reach
-        guard h > 16, w > 40 else { return }
-        switch plate {
-        case .redline:
-            let carmine = Color(hex: "F32948")
-            for s: CGFloat in [-1, 1] {
-                for i in 0..<19 {
-                    let y = h - 24 - CGFloat(i) * 6
-                    rect(s * (w - 8), y, i % 4 == 0 ? 4 : 2, 3, carmine.opacity(i % 4 == 0 ? 0.58 : 0.22))
-                }
-                for i in 0..<3 {
-                    let x = s * (w - 6 - CGFloat(i) * 4)
-                    let y = -h + 26 + CGFloat(i) * 13
-                    line([(x, -h), (x, y), (x - s * 26, y), (x - s * 26, y + 7),
-                          (x - s * 82, y + 7)], carmine.opacity(0.24), 1.5)
-                }
-            }
-            for i in -12...12 {
-                rect(CGFloat(i) * 6, h - 6, i % 5 == 0 ? 4 : 2, 3, carmine.opacity(0.45))
-            }
-        case .blueprint:
-            let azure = Color(hex: "8DCCFF")
-            for x in stride(from: -w, through: w, by: 24) {
-                rect(x, -h, 0.5, 2 * h, azure.opacity(0.065))
-            }
-            for y in stride(from: -h, through: h, by: 24) {
-                rect(-w, y, 2 * w, 0.5, azure.opacity(0.065))
-            }
-            for s: CGFloat in [-1, 1] {
-                let x = s * (w - 7)
-                for y in stride(from: -h + 12, to: h - 10, by: 48) {
-                    cross(x, y, 3, azure.opacity(0.57))
-                    rect(x - 0.5, y + 4, 1, 38, azure.opacity(0.16))
-                }
-            }
-        case .acid:
-            let lime = Color(hex: "DEFF19")
-            for s: CGFloat in [-1, 1] {
-                for i in 0..<14 {
-                    let x = s * (w - 26 - CGFloat(i) * 7)
-                    line([(x, h - 6), (x + 3, h - 1)], lime.opacity(0.62), 3.2)
-                }
-                for i in 0...5 {
-                    cross(s * (w - 7), -h + 14 + CGFloat(i) * 54, 3, lime.opacity(0.58))
-                }
-            }
-        case .matrix:
-            let amber = Color(hex: "F8571D")
-            var perforations = Path()
-            for s: CGFloat in [-1, 1] {
-                for i in 0..<2 {
-                    let x = s * (w - 6 - CGFloat(i) * 4)
-                    for y in stride(from: -h + 6, to: h - 12, by: 5) {
-                        perforations.addEllipse(in: CGRect(x: x - 0.8, y: y, width: 1.6, height: 1.6))
-                    }
-                }
-                dot(s * (w - 9), h - 12, 1.5, amber)
-            }
-            ctx.fill(perforations, with: .color(.white.opacity(0.16)))
-        case .mono, .orbital: break
-        }
     }
 }

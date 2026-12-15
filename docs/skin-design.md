@@ -1,13 +1,15 @@
-# HyperNotch 1.8: Four skins
+# HyperNotch 1.8.1: Quiet workspace
 
 The themes take cues from the four provided visual references. The app draws its own artwork in SwiftUI rather than including those reference images. The files, clipboard contents, provider settings, and controls are shared across all themes; skins are not separate versions of the app.
 
-| Appearance | Visual vocabulary | In the app |
+| Appearance | In the working panel | Appearance preview |
 | --- | --- | --- |
-| Redline | Black ink, vermilion, warm phosphor, pixel-edged frames | A circuit terminal composition and hard-edged controls |
-| Blueprint | Ice-blue CRT, circuit traces, scanning reticle | Optical motif, cool layered surfaces, thin registration marks |
-| Acid | Black, acid lime, angular type and wireframe geometry | High-contrast active controls and squared panels |
-| Matrix | Charcoal, warm ivory dots and small orange signals | Dot-based artwork and rounded instrument surfaces |
+| Redline | Warm charcoal, square pixels, vermilion | City and android |
+| Blueprint | Cool blue-black, fine engraved lines | Scanning iris and circuit |
+| Acid | Condensed headings, heavier lines and lime | Sculpted portrait |
+| Matrix | Small ivory dots and orange on graphite | A single warm LED dial |
+
+The detailed artwork animates on pointer hover in the gallery only. No illustrated background, corner marks, animated portraits or leading decorative tile compete with files. The empty shelf has one tray symbol; the arrow reacts to a drop target. The screenshot and quota empty states get a viewfinder and an add-provider symbol. The populated shelf header shows real file and image counts and the sum of available token estimates, not a model bill. Temporary copy feedback takes precedence.
 
 ## Working with the HUD
 
