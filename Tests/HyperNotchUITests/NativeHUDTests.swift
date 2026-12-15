@@ -129,6 +129,13 @@ final class NativeHUDTests: XCTestCase {
         state.open(tab: .shelf)
         try await exerciseSkins(in: panel, host: host, output: output)
         try await verifyMotion(output: output)
+        shelf.clearAll()
+        for ms in [0, 600] { shelf.addFile(url: output.appendingPathComponent("eye-animated-\(ms).png")) }
+        XCTAssertEqual(shelf.items.filter(\.isImage).count, 2)
+        try await capture(host, output, "skin-image-pair")
+        if env["HYPERNOTCH_MOTION_STRIP"] == "1" {
+            try await captureMotionStrip(output.appendingPathComponent("skin-motion"))
+        }
     }
 
     @MainActor
@@ -241,6 +248,30 @@ final class NativeHUDTests: XCTestCase {
     }
 
     @MainActor
+    private func captureMotionStrip(_ directory: URL) async throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let rect = NSRect(x: 0, y: 0, width: 720, height: 440)
+        let panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: SkinMotionBoard(time: 0))
+        panel.contentView = host
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil) }
+        for index in 0..<36 {
+            host.rootView = SkinMotionBoard(time: Double(index) / 12)
+            try await Task.sleep(for: .milliseconds(index == 0 ? 350 : 100))
+            host.layoutSubtreeIfNeeded()
+            host.displayIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
+            host.cacheDisplay(in: rect, to: bitmap)
+            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            let file = directory.appendingPathComponent(String(format: "%03d.png", index))
+            try png.write(to: file, options: .atomic)
+        }
+    }
+
+    @MainActor
     private func press(_ key: String, _ code: UInt16, in panel: NotchWindow,
                        modifiers: NSEvent.ModifierFlags = .command) throws {
         let event = try XCTUnwrap(NSEvent.keyEvent(
@@ -297,5 +328,32 @@ final class NativeHUDTests: XCTestCase {
             }
         }
         return (opaque, bright)
+    }
+}
+
+/// A deterministic comparison chart of the four real Canvases, not a screen recording.
+@MainActor
+private struct SkinMotionBoard: View {
+    let time: TimeInterval
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) { tile(.redline); tile(.blueprint) }
+            HStack(spacing: 0) { tile(.acid); tile(.matrix) }
+        }
+    }
+
+    private func tile(_ theme: AppTheme) -> some View {
+        VStack(spacing: 0) {
+            HyperSkinArtwork(theme: theme, variant: .preview, active: true)
+                .frameAt(time, reduceMotion: false)
+                .frame(width: 360, height: 188)
+                .clipped()
+            Text(theme.displayName)
+                .font(theme.heading(15))
+                .foregroundStyle(theme.palette.accent)
+                .frame(width: 360, height: 32)
+                .background(theme.palette.upper)
+        }
+        .background(theme.palette.background)
     }
 }

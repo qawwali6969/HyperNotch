@@ -51,6 +51,7 @@ jobs:
         env:
           HYPERNOTCH_TEST_ARCHIVE: ${{ github.workspace }}/build/HyperNotch-macOS.zip
           HYPERNOTCH_SNAPSHOTS: ${{ runner.temp }}/hud
+          HYPERNOTCH_MOTION_STRIP: ${{ matrix.arch == 'arm64' && '1' || '0' }}
         run: |
           swift test
           test -s "$HYPERNOTCH_SNAPSHOTS/00-closed.png"
@@ -58,6 +59,12 @@ jobs:
           test -s "$HYPERNOTCH_SNAPSHOTS/02-Buffer.png"
           test -s "$HYPERNOTCH_SNAPSHOTS/08-Settings.png"
           test -s "$HYPERNOTCH_SNAPSHOTS/skin-gallery.png"
+          test -s "$HYPERNOTCH_SNAPSHOTS/skin-image-pair.png"
+          if [[ "$HYPERNOTCH_MOTION_STRIP" == 1 ]]; then
+            for ((i = 0; i < 36; i++)); do
+              test -s "$HYPERNOTCH_SNAPSHOTS/skin-motion/$(printf '%03d' "$i").png"
+            done
+          fi
           for skin in redline blueprint acid matrix; do
             test -s "$HYPERNOTCH_SNAPSHOTS/skin-$skin-files.png"
             test -s "$HYPERNOTCH_SNAPSHOTS/skin-$skin-empty.png"

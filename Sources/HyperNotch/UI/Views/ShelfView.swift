@@ -58,9 +58,13 @@ struct ShelfView: View {
 
     private var collectionPlate: some View {
         let images = manager.items.filter(\.isImage).count
+        // Keep the first two sets of actions visible, even with Convert menus.
+        // 800 - 32 side insets - 20 spacing leaves 748pt for the three cards.
+        let frontImages = manager.items.prefix(2).filter(\.isImage).count
+        let plateWidth: CGFloat = frontImages == 2 ? 144 : (frontImages == 1 ? 164 : 182)
         let estimated = manager.items.reduce(0) { $0 + $1.tokenEstimate }
         return VStack(spacing: 6) {
-            SkinIllustration(width: 180, height: 96)
+            SkinIllustration(width: plateWidth - 2, height: 96)
             HStack(spacing: 7) {
                 Label("\(manager.items.count)", systemImage: "doc.on.doc")
                     .accessibilityLabel(loc("Files: \(manager.items.count)", "Файлов: \(manager.items.count)"))
@@ -81,7 +85,7 @@ struct ShelfView: View {
             .padding(.horizontal, 10)
         }
         .padding(.bottom, 7)
-        .frame(width: 182, height: 127)
+        .frame(width: plateWidth, height: 127)
         .heroGlassCard(cornerRadius: 13)
     }
 
