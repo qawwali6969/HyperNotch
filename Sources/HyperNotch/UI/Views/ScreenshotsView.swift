@@ -56,7 +56,7 @@ struct ScreenshotsView: View {
     private var emptyStateView: some View {
         HStack(spacing: 22) {
             if theme.currentTheme.illustrated {
-                SkinIllustration(width: 210, height: 105)
+                SkinHint(theme: theme.currentTheme, mark: .camera)
             }
             VStack(spacing: 8) {
                 if !theme.currentTheme.illustrated {
@@ -90,10 +90,10 @@ struct ScreenshotsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(
             RoundedRectangle(cornerRadius: theme.currentTheme.radius(13))
-                .strokeBorder(Color.white.opacity(0.12), style: StrokeStyle(lineWidth: 1.5, dash: [6]))
+                .strokeBorder(Color.white.opacity(theme.currentTheme.illustrated ? 0 : 0.12), style: StrokeStyle(lineWidth: 1.5, dash: [6]))
                 .background(
                     RoundedRectangle(cornerRadius: theme.currentTheme.radius(13))
-                        .fill(Color.white.opacity(0.02))
+                        .fill(theme.currentTheme.illustrated ? V2Colors.ink : Color.white.opacity(0.02))
                 )
         )
         .padding(.horizontal, 16)

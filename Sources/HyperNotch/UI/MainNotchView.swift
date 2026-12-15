@@ -172,21 +172,18 @@ struct MainNotchView: View {
             if expanded && orbital {
                 OrbitalSurface()
             } else if expanded && skin.illustrated {
-                ZStack {
-                    skin.palette.background
-                    HyperSkinArtwork(theme: skin, variant: .panel,
-                                     active: !reduceMotion && !coordinator.isPalettePresented)
-                }
-                .frame(width: 800, height: 308)
-                .clipped()
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+                skin.palette.background
+                    .frame(width: 800, height: 308)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .allowsHitTesting(false)
             }
         }
         .clipShape(shape)
         .overlay {
-            if expanded {
+            if expanded && skin.illustrated {
+                shape.strokeBorder(Color.white.opacity(contrast == .increased ? 0.65 : 0.12))
+                    .allowsHitTesting(false)
+            } else if expanded {
                 shape.strokeBorder(
                     LinearGradient(colors: [.clear, .white.opacity(0.1), accent.opacity(contrast == .increased ? 0.86 : 0.33)],
                                    startPoint: .top, endPoint: .bottom),
@@ -235,11 +232,10 @@ struct MainNotchView: View {
         return HStack(spacing: 0) {
             HStack(spacing: 10) {
                 if skin.illustrated {
-                    HyperSkinArtwork(theme: skin, variant: .compact, active: false)
-                        .frame(width: 46, height: 24).clipped()
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                    if side >= 296 || (!timer.isRunning && side >= 248) {
+                    if side >= 230 || !timer.isRunning {
                         SkinWordmark(theme: skin)
+                    } else {
+                        Image(systemName: skin.icon).foregroundStyle(skin.palette.text)
                     }
                 } else {
                     OrbitalMark(tint: accent)
@@ -309,9 +305,6 @@ struct MainNotchView: View {
         .padding(.horizontal, 14)
         .frame(height: 48)
         .background(skin.illustrated ? skin.palette.lower.opacity(0.86) : Color.white.opacity(orbital ? 0.022 : 0.06))
-        .overlay {
-            if skin.illustrated { SkinRegistration(theme: skin, isRail: true) }
-        }
         .overlay(alignment: .bottom) { Rectangle().fill(V2Colors.edge).frame(height: 1) }
         .padding(.bottom, 10)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: coordinator.selectedTab)
@@ -371,22 +364,8 @@ struct NotchRailTabButton: View {
     @State private var hovering = false
     private var skin: AppTheme { theme.currentTheme }
     private var accent: Color { skin.palette.accent }
-    private var selectedInk: Color {
-        switch skin {
-        case .acid: return V2Colors.void
-        case .redline: return V2Colors.milk
-        default: return accent
-        }
-    }
-    private var selectedFill: Color {
-        switch skin {
-        case .redline: return Color(hex: "89122B")
-        case .acid: return accent
-        case .matrix: return skin.palette.line.opacity(0.18)
-        case .blueprint: return skin.palette.signal.opacity(0.19)
-        default: return accent.opacity(0.13)
-        }
-    }
+    private var selectedInk: Color { skin.illustrated ? skin.palette.text : accent }
+    private var selectedFill: Color { skin.illustrated ? Color.white.opacity(0.085) : accent.opacity(0.13) }
 
     // Give the longest labels their intrinsic space before distributing the
     // remaining rail width. At higher text sizes fall back to a single symbol.
@@ -421,8 +400,15 @@ struct NotchRailTabButton: View {
                     RoundedRectangle(cornerRadius: skin.radius(9), style: .continuous)
                         .fill(selectedFill)
                         .overlay {
-                            RoundedRectangle(cornerRadius: skin.radius(9), style: .continuous)
-                                .strokeBorder(skin.illustrated ? skin.palette.line : accent.opacity(0.3))
+                            if skin.illustrated {
+                                Capsule()
+                                    .fill(skin.palette.signal)
+                                    .frame(width: 18, height: 2)
+                                    .frame(maxHeight: .infinity, alignment: .bottom)
+                            } else {
+                                RoundedRectangle(cornerRadius: skin.radius(9), style: .continuous)
+                                    .strokeBorder(accent.opacity(0.3))
+                            }
                         }
                         .matchedGeometryEffect(id: "activeTab", in: namespace)
                 } else if hovering {

@@ -96,7 +96,7 @@ struct AIQuotaView: View {
     private var emptyStateView: some View {
         HStack(spacing: 22) {
             if theme.currentTheme.illustrated {
-                SkinIllustration(width: 210, height: 105)
+                SkinHint(theme: theme.currentTheme, mark: .connect)
             }
             VStack(spacing: 8) {
                 if !theme.currentTheme.illustrated {

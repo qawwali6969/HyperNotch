@@ -33,7 +33,6 @@ struct ShelfView: View {
             } else {
                 ScrollView(.horizontal, showsIndicators: true) {
                     LazyHStack(spacing: 10) {
-                        if theme.currentTheme.illustrated { collectionPlate }
                         ForEach(manager.items) { item in ShelfCardView(item: item) }
                     }
                     .padding(.horizontal, 16)
@@ -56,47 +55,21 @@ struct ShelfView: View {
         }
     }
 
-    private var collectionPlate: some View {
-        let images = manager.items.filter(\.isImage).count
-        // Keep the first two sets of actions visible, even with Convert menus.
-        // 800 - 32 side insets - 20 spacing leaves 748pt for the three cards.
-        let frontImages = manager.items.prefix(2).filter(\.isImage).count
-        let plateWidth: CGFloat = frontImages == 2 ? 144 : (frontImages == 1 ? 164 : 182)
-        let estimated = manager.items.reduce(0) { $0 + $1.tokenEstimate }
-        return VStack(spacing: 6) {
-            SkinIllustration(width: plateWidth - 2, height: 96)
-            HStack(spacing: 7) {
-                Label("\(manager.items.count)", systemImage: "doc.on.doc")
-                    .accessibilityLabel(loc("Files: \(manager.items.count)", "Файлов: \(manager.items.count)"))
-                if images > 0 {
-                    Label("\(images)", systemImage: "photo")
-                        .accessibilityLabel(loc("Images: \(images)", "Изображений: \(images)"))
-                }
-                Spacer(minLength: 0)
-                if estimated > 0 {
-                    Text("~\(estimated.formatted()) tok")
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .help(loc("Estimated tokens for recognized text files only", "Оценка токенов только для распознанных текстовых файлов"))
-                }
-            }
-            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            .foregroundStyle(V2Colors.ice1)
-            .padding(.horizontal, 10)
-        }
-        .padding(.bottom, 7)
-        .frame(width: plateWidth, height: 127)
-        .heroGlassCard(cornerRadius: 13)
-    }
-
     private var status: String {
         if manager.isCopying { return loc("Reading…", "Чтение…") }
         if manager.items.isEmpty { return loc("Awaiting files", "Ожидание файлов") }
-        return loc("Files: \(manager.items.count)", "Файлов: \(manager.items.count)")
+        let files = loc("Files: \(manager.items.count)", "Файлов: \(manager.items.count)")
+        guard theme.currentTheme.illustrated else { return files }
+        let images = manager.items.filter(\.isImage).count
+        let estimated = manager.items.reduce(0) { $0 + $1.tokenEstimate }
+        var summary = [files]
+        if images > 0 { summary.append(loc("Images: \(images)", "Изображений: \(images)")) }
+        if estimated > 0 { summary.append("~\(estimated.formatted()) tok") }
+        return summary.joined(separator: "  ·  ")
     }
 }
 
-/// Static orbital illustration or a themed print when selected.
+/// The empty shelf is instructional; the artwork gallery lives in Settings.
 @MainActor
 private struct OrbitalDropZone: View {
     @ObservedObject private var theme = ThemeManager.shared
@@ -107,7 +80,7 @@ private struct OrbitalDropZone: View {
         HStack(spacing: 28) {
             Group {
                 if theme.currentTheme.illustrated {
-                    SkinIllustration(width: 250, height: 140)
+                    SkinHint(theme: theme.currentTheme, mark: .inbox, targeted: targeted)
                 } else {
                     ZStack {
                         Circle().fill(RadialGradient(colors: [V2Colors.ice.opacity(0.22), .clear],
@@ -128,7 +101,7 @@ private struct OrbitalDropZone: View {
                     .frame(width: 176, height: 158)
                 }
             }
-            .scaleEffect(targeted && !reduceMotion ? 1.06 : 1)
+            .scaleEffect(targeted && !reduceMotion && !theme.currentTheme.illustrated ? 1.06 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: targeted)
             .accessibilityHidden(true)
 
@@ -149,9 +122,17 @@ private struct OrbitalDropZone: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: theme.currentTheme.radius(17)).fill(V2Colors.ice.opacity(targeted ? 0.10 : 0.035)))
-        .overlay(RoundedRectangle(cornerRadius: theme.currentTheme.radius(17))
-            .strokeBorder(V2Colors.ice.opacity(targeted ? 0.86 : 0.26), style: StrokeStyle(lineWidth: 1, dash: [5, 5])))
+        .background {
+            let skin = theme.currentTheme
+            let shape = RoundedRectangle(cornerRadius: skin.radius(17))
+            if skin.illustrated {
+                shape.fill(targeted ? V2Colors.ice.opacity(0.1) : skin.palette.lower)
+                if targeted { shape.strokeBorder(V2Colors.ice, lineWidth: 1.5) }
+            } else {
+                shape.fill(V2Colors.ice.opacity(targeted ? 0.10 : 0.035))
+                shape.strokeBorder(V2Colors.ice.opacity(targeted ? 0.86 : 0.26), style: StrokeStyle(lineWidth: 1, dash: [5, 5]))
+            }
+        }
     }
 
     private func satellite(_ name: String, x: CGFloat, y: CGFloat) -> some View {
@@ -236,7 +217,7 @@ struct ShelfCardView: View {
             }
         }
         .padding(13)
-        .frame(width: theme.currentTheme.illustrated && !item.isImage ? 280 : 302, height: 127)
+        .frame(width: 302, height: 127)
         .heroGlassCard(cornerRadius: 15, isHovered: isHovering)
         .onDrag { NSItemProvider(object: item.url as NSURL) }
         .onHover { isHovering = $0 }

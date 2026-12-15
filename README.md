@@ -1,6 +1,6 @@
 # HyperNotch
 
-Source version: **1.8.0 (build 18)**. Published downloads are versioned separately.
+Source version: **1.8.1 (build 19)**. Published downloads are versioned separately.
 
 A compact workspace above your Mac desktop: hold files, prepare context for an AI assistant, find recent snippets, run offline OCR, and see your AI limits at a glance.
 
@@ -21,10 +21,12 @@ Manual Dashboard credentials belong to one profile and HTTPS origin. Reconnect o
 
 Open **Settings → Appearance** to switch between **Orbital** (default), **Monochrome**, and four new styles:
 
-- **Redline**: a black-and-vermilion pixel terminal with warm phosphor accents.
-- **Blueprint**: an ice-blue optical console with circuit traces and a scanning iris.
-- **Acid**: sharp grids, acid-green highlights, and wireframe geometry.
-- **Matrix**: charcoal surfaces with warm white dot-matrix graphics and small orange indicators.
+- **Redline**: warm charcoal, square pixels and a vermilion selection mark.
+- **Blueprint**: blue-black surfaces and fine, cool outlines.
+- **Acid**: compact type, angular strokes and a lime accent.
+- **Matrix**: ivory dots, matte black and a small orange signal.
+
+The full illustrations live in Appearance. Hover over a theme there to see it move. The working panel stays still when idle: empty views show a single task symbol, then get out of the way. On a populated Shelf, the first card is your first file. Counts and estimated text tokens share the header.
 
 The selection stays on your Mac. Switching appearance does not change files, shortcuts, or provider settings. Decorative motion follows macOS **System Settings → Accessibility → Display → Reduce Motion**; the same controls remain available in the static version. See [skin design notes](docs/skin-design.md).
 
@@ -49,7 +51,7 @@ OCR и сборка контекста работают на Mac. Запросы
 
 Старую ручную сессию Dashboard нужно подключить заново: данные входа относятся только к её профилю и HTTPS-адресу. Локальный Dashboard без авторизации может работать по HTTP.
 
-**Темы:** в **Настройки → Оформление** можно выбрать Orbital, монохромный режим, красный пиксельный Redline, синий сканер Blueprint, кислотный Acid или точечный Matrix. Выбор сохраняется на Mac; файлы, команды и подключения не меняются. При включённом в macOS уменьшении движения декоративная анимация уступает место статичному рисунку.
+**Темы:** в **Настройки → Оформление** можно выбрать Orbital, монохромный режим, пиксельный Redline, синий Blueprint, лаймовый Acid или точечный Matrix. Иллюстрации остались в галерее и оживают при наведении. На полке первым идёт файл, а количество файлов, изображений и оценка токенов вынесены в заголовок. Выбор сохраняется на Mac; файлы, команды и подключения не меняются. При включённом в macOS уменьшении движения декоративная анимация уступает место статичному рисунку.
 
 **Сборка:** macOS 14+, Xcode Command Line Tools, `./package.sh`. Готовый бандл: `build/HyperNotch.app`.
 

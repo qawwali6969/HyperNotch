@@ -70,13 +70,7 @@ extension SkinInk {
         return tones
     }()
 
-    func acid(_ compact: Bool) {
-        if compact {
-            var inner = ctx
-            inner.scaleBy(x: 0.88, y: 0.88)
-            SkinInk(ctx: inner, reach: reach / 0.88, phase: phase).acid(false)
-            return
-        }
+    func acid() {
         let acid = Color(hex: "DAFF00"), paper = Color(hex: "F5F5E9")
         let faint = paper.opacity(0.19)
         for i in -4...4 {

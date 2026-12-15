@@ -166,7 +166,7 @@ struct SettingsView: View {
                 // pointer target and no motion on the five resting cards.
                 LinearGradient(colors: [palette.upper, palette.background],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
-                HyperSkinArtwork(theme: option, variant: .preview, active: hovered)
+                HyperSkinArtwork(theme: option, active: hovered)
                     .frame(maxWidth: .infinity)
                     .frame(height: 70)
                     .frame(maxHeight: .infinity, alignment: .top)

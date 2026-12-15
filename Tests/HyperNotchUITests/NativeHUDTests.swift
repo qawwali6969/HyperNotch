@@ -164,6 +164,21 @@ final class NativeHUDTests: XCTestCase {
             shelf.clearAll()
             try await capture(host, output, "skin-\(skin.rawValue)-empty")
             XCTAssertTrue(shelf.items.isEmpty)
+            if skin == .matrix {
+                shelf.isTargeted = true
+                try await capture(host, output, "skin-matrix-drop")
+                shelf.isTargeted = false
+            }
+            try press("3", 20, in: panel)
+            XCTAssertEqual(state.selectedTab, .screenshots)
+            try await capture(host, output, "skin-\(skin.rawValue)-shots")
+            if skin == .matrix {
+                try press("7", 26, in: panel)
+                XCTAssertEqual(state.selectedTab, .aiQuota)
+                try await capture(host, output, "skin-matrix-quota")
+            }
+            try press("1", 18, in: panel)
+            XCTAssertEqual(state.selectedTab, .shelf)
             try press("k", 40, in: panel)
             XCTAssertTrue(state.isPalettePresented)
             try press("k", 40, in: panel)
@@ -246,7 +261,7 @@ final class NativeHUDTests: XCTestCase {
                             backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
         defer { panel.orderOut(nil) }
-        let eye = HyperSkinArtwork(theme: .blueprint, variant: .preview, active: true)
+        let eye = HyperSkinArtwork(theme: .blueprint, active: true)
         for reduced in [false, true] {
             let mode = reduced ? "reduced" : "animated"
             var frames = [[Int]]()
@@ -379,7 +394,7 @@ private struct SkinMotionBoard: View {
 
     private func tile(_ theme: AppTheme) -> some View {
         VStack(spacing: 0) {
-            HyperSkinArtwork(theme: theme, variant: .preview, active: true)
+            HyperSkinArtwork(theme: theme, active: true)
                 .frameAt(time, reduceMotion: false)
                 .frame(width: 360, height: 188)
                 .clipped()
