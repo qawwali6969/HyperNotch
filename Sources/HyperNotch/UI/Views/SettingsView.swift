@@ -159,15 +159,25 @@ struct SettingsView: View {
         let selected = option == theme.currentTheme
         let hovered = option == hoveredTheme
         let palette = option.palette
-        let outline = RoundedRectangle(cornerRadius: option.radius(10), style: .continuous)
+        let outline = RoundedRectangle(cornerRadius: 9, style: .continuous)
         return Button(action: { theme.setTheme(option) }) {
-            VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
+                // Print edge to edge under a soft caption, with the same 83pt
+                // pointer target and no motion on the five resting cards.
+                LinearGradient(colors: [palette.upper, palette.background],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
                 HyperSkinArtwork(theme: option, variant: .preview, active: hovered)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 58)
+                    .frame(height: 70)
+                    .frame(maxHeight: .infinity, alignment: .top)
                     .clipped()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
+                LinearGradient(stops: [
+                    .init(color: palette.background.opacity(0), location: 0.52),
+                    .init(color: palette.background.opacity(0.87), location: 0.78),
+                    .init(color: palette.background, location: 1)
+                ], startPoint: .top, endPoint: .bottom)
                 HStack(spacing: 5) {
                     Text(option.displayName)
                         .font(option.heading(12))
@@ -178,17 +188,20 @@ struct SettingsView: View {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(palette.accent)
                     } else {
-                        ForEach(0..<3, id: \.self) { index in
-                            Rectangle().fill([palette.line, palette.accent, palette.auxiliary][index])
-                                .frame(width: 6, height: 6)
+                        HStack(spacing: 2) {
+                            ForEach(0..<3, id: \.self) { index in
+                                Capsule().fill([palette.line, palette.accent, palette.auxiliary][index])
+                                    .frame(width: 7, height: 3)
+                            }
                         }
+                        .accessibilityHidden(true)
                     }
                 }
                 .foregroundStyle(palette.text)
                 .padding(.horizontal, 9)
                 .frame(height: 25)
-                .background(palette.upper)
             }
+            .frame(height: 83)
             .background(palette.background)
             .clipShape(outline)
             .overlay {
