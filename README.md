@@ -41,3 +41,5 @@ OCR и сборка контекста работают на Mac. Запросы
 **Сборка:** macOS 14+, Xcode Command Line Tools, `./package.sh`. Готовый бандл: `build/HyperNotch.app`.
 
 **Обновления:** кнопка **Update** смотрит на опубликованный GitHub Release, а не на `main`. Мерж без публикации релиза не изменяет версию, которую видит установленное приложение.
+
+[![Approximate README views](https://hits.sh/github.com/qawwali6969/HyperNotch.svg?style=flat-square&label=README%20views&color=69DFFB&labelColor=141C28)](https://hits.sh/github.com/qawwali6969/HyperNotch/)
