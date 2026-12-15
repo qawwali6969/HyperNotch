@@ -149,8 +149,7 @@ final class NativeHUDTests: XCTestCase {
         for skin in [AppTheme.redline, .blueprint, .acid, .matrix] {
             try press(",", 43, in: panel)
             XCTAssertEqual(state.selectedTab, .settings)
-            try await activate("settings.appearance", in: host)
-            try await activate("settings.theme." + skin.rawValue, in: host)
+            try await choose(skin, in: panel, host: host)
             for _ in 0..<20 where ThemeManager.shared.currentTheme != skin {
                 try await Task.sleep(for: .milliseconds(50))
             }
@@ -174,32 +173,68 @@ final class NativeHUDTests: XCTestCase {
         }
     }
 
-    /// Walk only the current process's native SwiftUI accessibility tree, without
-    /// external UI scripting, screen recording, or global Accessibility consent.
+    /// SwiftUI's accessibility tree may be empty without an external AX client.
+    /// Send real in-process pointer events at the sidebar and card text strips.
+    /// All points are in AppKit window space, never desktop or bitmap pixels.
     @MainActor
-    private func activate(_ identifier: String, in host: NSView) async throws {
-        var identifiers = Set<String>()
-        for _ in 0..<20 {
-            try await Task.sleep(for: .milliseconds(100))
-            host.layoutSubtreeIfNeeded()
-            var pending: [Any] = [host]
-            var seen = Set<ObjectIdentifier>()
-            while let next = pending.popLast(), seen.count < 512 {
-                guard let element = next as? NSAccessibilityProtocol,
-                      seen.insert(ObjectIdentifier(element)).inserted else { continue }
-                if let id = element.accessibilityIdentifier() {
-                    identifiers.insert(id)
-                    if id == identifier && element.accessibilityPerformPress() {
-                        print("HUD pressed \(identifier)")
-                        return
-                    }
-                }
-                pending.append(contentsOf: element.accessibilityChildren() ?? [])
-            }
+    private func choose(_ skin: AppTheme, in panel: NotchWindow, host: NSView) async throws {
+        panel.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for: .milliseconds(550))
+        host.layoutSubtreeIfNeeded()
+        let hud = NotchStateCoordinator.shared.openSize
+        let left = (host.bounds.width - hud.width) / 2
+        let top = host.bounds.height - hud.height + 250 // module's top edge
+        let sidebar = NSRect(x: left + 16, y: top - 29 - 4 - 33, width: 168, height: 33)
+        try click(NSPoint(x: sidebar.midX, y: sidebar.midY), in: panel)
+        try await Task.sleep(for: .milliseconds(250))
+        host.layoutSubtreeIfNeeded()
+
+        // Use the live scroll clip when AppKit exposes one. SwiftUI can also
+        // draw the scroller directly, in which case use the same layout insets.
+        let start = sidebar.maxX + 14 + 1 + 14
+        let gallery = settingsViewport(host)
+            ?? NSRect(x: start, y: top - 236, width: left + hud.width - 16 - start, height: 236)
+        let index = try XCTUnwrap(AppTheme.allCases.firstIndex(of: skin))
+        let grid = gallery.insetBy(dx: 12, dy: 12)
+        let cardWidth = (grid.width - 16) / 3
+        let x = grid.minX + CGFloat(index % 3) * (cardWidth + 8) + cardWidth / 2
+        let y = grid.maxY - CGFloat(index / 3) * (58 + 25 + 8) - 58 - 12.5
+        print("HUD click settings.theme.\(skin.rawValue) at \(x),\(y); viewport: \(gallery)")
+        try click(NSPoint(x: x, y: y), in: panel)
+    }
+
+    @MainActor
+    private func settingsViewport(_ view: NSView) -> NSRect? {
+        if let scroll = view as? NSScrollView {
+            let clip = scroll.contentView
+            let rect = clip.convert(clip.bounds, to: nil)
+            if rect.width > 450, rect.height > 175 { return rect }
         }
-        let reason = "Unable to press \(identifier); visible AX IDs: \(identifiers.sorted())"
-        print(reason)
-        throw NSError(domain: "NativeHUDTests.AX", code: 1, userInfo: [NSLocalizedDescriptionKey: reason])
+        for child in view.subviews {
+            if let rect = settingsViewport(child) { return rect }
+        }
+        return nil
+    }
+
+    @MainActor
+    private func click(_ point: NSPoint, in panel: NotchWindow) throws {
+        let time = ProcessInfo.processInfo.systemUptime
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: time,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1,
+                pressure: type == .leftMouseDown ? 1 : 0
+            ))
+        }
+        // Some AppKit controls consume the up synchronously during mouseDown.
+        // If SwiftUI leaves it queued, dispatch it through NSApplication here.
+        let down = try event(.leftMouseDown)
+        NSApp.postEvent(try event(.leftMouseUp), atStart: true)
+        NSApp.sendEvent(down)
+        if let up = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast,
+                                    inMode: .default, dequeue: true) {
+            NSApp.sendEvent(up)
+        }
     }
 
     /// Drive the same Canvas used by the live eye, not a wall-clock timer. This
