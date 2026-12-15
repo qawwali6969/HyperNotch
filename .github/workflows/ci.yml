@@ -35,7 +35,7 @@ jobs:
         run: |
           swift --version
           swift build -c release
-          lipo -verify_arch "${{ matrix.arch }}" "$(swift build -c release --show-bin-path)/HyperNotch"
+          lipo "$(swift build -c release --show-bin-path)/HyperNotch" -verify_arch "${{ matrix.arch }}"
 
       - name: Stage a local test bundle and launch it on the runner
         run: |
@@ -70,7 +70,7 @@ jobs:
           echo "${{ github.event.pull_request.head.sha || github.sha }}" > "$HYPERNOTCH_SNAPSHOTS/source-commit.txt"
 
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+        if: ${{ success() }}
         with:
           name: HyperNotch-native-HUD-${{ matrix.arch }}
           path: ${{ runner.temp }}/hud/
