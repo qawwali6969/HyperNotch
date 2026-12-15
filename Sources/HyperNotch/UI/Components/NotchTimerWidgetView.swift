@@ -24,6 +24,7 @@ struct OrbitProgress: View {
 
 @MainActor
 struct CompactTimerHUDView: View {
+    @ObservedObject private var localization = LocalizationManager.shared
     @ObservedObject private var timer = NotchTimerManager.shared
     @ObservedObject private var theme = ThemeManager.shared
 

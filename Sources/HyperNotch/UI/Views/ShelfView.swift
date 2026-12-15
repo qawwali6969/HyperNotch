@@ -186,7 +186,7 @@ struct ShelfCardView: View {
                         .disabled(manager.isCopying)
                 }
                 Spacer(minLength: 0)
-                iconButton("airdrop", "AirDrop") { manager.shareAirDrop(for: item) }
+                iconButton("square.and.arrow.up", "AirDrop") { manager.shareAirDrop(for: item) }
                 iconButton("folder", loc("Show in Finder", "Показать в Finder")) {
                     manager.revealInFinder(for: item)
                 }

@@ -1,5 +1,7 @@
 # HyperNotch
 
+Source version: **1.7.0 (build 17)**. Published downloads are versioned separately.
+
 A compact workspace above your Mac desktop: hold files, prepare context for an AI assistant, find recent snippets, run offline OCR, and see your AI limits at a glance.
 
 [Download the latest published release](https://github.com/qawwali6969/HyperNotch/releases/latest) · [Project showcase](https://qawwali6969.github.io/HyperNotch/) · [Русский](#по-русски)
@@ -13,7 +15,7 @@ A compact workspace above your Mac desktop: hold files, prepare context for an A
 
 OCR and context assembly run locally. Provider integrations and explicit Quick AI requests use the selected provider. A filter can catch common secret patterns but cannot guarantee that every sensitive value is detected. Check what you are about to share.
 
-A Dashboard connection belongs to its specific profile and HTTPS origin. Reconnect older manual Dashboard sessions once; an old shared credential is not reused. Unauthenticated loopback dashboards can still use HTTP.
+Manual Dashboard credentials belong to one profile and HTTPS origin. Reconnect older manual Dashboard sessions once; an old shared credential is not reused. Unauthenticated loopback dashboards can still use HTTP.
 
 ## Build and verify
 

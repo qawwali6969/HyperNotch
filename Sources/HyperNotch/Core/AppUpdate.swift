@@ -12,9 +12,13 @@ enum AppUpdate {
     /// Both the download and the GitHub digest come from one provider. An ad-hoc
     /// signature verifies integrity, not the identity of a Developer ID publisher.
     static func verify(_ archive: URL, release: UpdateRelease) throws {
-        let size = try archive.resourceValues(forKeys: [.fileSizeKey]).fileSize
-        guard let size, Int64(size) == release.size else { throw Failure.download }
+        // URL resource values can cache an earlier size after the file changes.
+        let attributes = try FileManager.default.attributesOfItem(atPath: archive.path)
+        guard let size = attributes[.size] as? NSNumber, size.int64Value == release.size else {
+            throw Failure.download
+        }
         let bytes = try Data(contentsOf: archive, options: .mappedIfSafe)
+        guard Int64(bytes.count) == release.size else { throw Failure.download }
         let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         guard digest == release.sha256 else { throw Failure.checksum }
     }

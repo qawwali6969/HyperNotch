@@ -203,9 +203,20 @@ struct OrbitalCommandPalette: View {
         return VStack(spacing: 7) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(accent)
-                TextField(loc("Find a tool, action or web app", "Найти инструмент, команду или сайт"),
-                          text: $coordinator.commandQuery)
+                let searchTitle = loc("Find a tool, action or web app", "Найти инструмент, команду или сайт")
+                TextField("", text: $coordinator.commandQuery)
                     .textFieldStyle(.plain)
+                    .accessibilityLabel(searchTitle)
+                    .background(alignment: .leading) {
+                        if coordinator.commandQuery.isEmpty {
+                            Text(searchTitle)
+                                .font(.system(size: 15))
+                                .foregroundStyle(V2Colors.dim)
+                                .padding(.leading, 2)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
                     .font(.system(size: 15))
                     .focused($searchFocused)
                     .accessibilityIdentifier("hud.commands.query")

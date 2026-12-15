@@ -346,18 +346,33 @@ struct NotchRailTabButton: View {
     @State private var hovering = false
     private var accent: Color { theme.currentTheme == .engineeringV2 ? V2Colors.ice1 : .white }
 
+    // Give the longest labels their intrinsic space before distributing the
+    // remaining rail width. At higher text sizes fall back to a single symbol.
+    private var minimumColumnWidth: CGFloat {
+        switch tab {
+        case .settings: return 98
+        case .myDashboard: return 91
+        case .aiQuota, .webTools, .devTools: return 85
+        default: return 0
+        }
+    }
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 5) {
+                    Image(systemName: tab.icon)
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(tab.localizedTitle)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .lineLimit(1)
+                }
+                .fixedSize(horizontal: true, vertical: false)
                 Image(systemName: tab.icon)
                     .font(.system(size: 12, weight: .semibold))
-                Text(tab.localizedTitle)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .minimumScaleFactor(0.9)
-                    .lineLimit(1)
             }
-            .padding(.horizontal, 4)
-            .frame(maxWidth: .infinity, minHeight: 32)
+            .padding(.horizontal, 3)
+            .frame(minWidth: minimumColumnWidth, maxWidth: .infinity, minHeight: 32)
             .foregroundStyle(isSelected ? accent : (hovering ? Color.white : V2Colors.dim))
             .background {
                 if isSelected {
